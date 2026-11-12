@@ -1,4 +1,6 @@
 #include <QJsonDocument>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QtTest>
 #include <algorithm>
 #include <tengden_simulator_protocol.hpp>
@@ -16,6 +18,7 @@ private slots:
     {
         TengdenSimulatorProtocol protocol;
         QString error;
+        QVERIFY2(protocol.configure(validConfig(), &error), qPrintable(error));
         auto context = activationContext();
         QVERIFY2(protocol.activate(context, &error), qPrintable(error));
 
@@ -43,6 +46,7 @@ private slots:
         QFETCH(QString, pluginId);
         TengdenSimulatorProtocol protocol;
         QString error;
+        QVERIFY2(protocol.configure(validConfig(), &error), qPrintable(error));
         QVERIFY2(protocol.activate(activationContext(), &error),
                  qPrintable(error));
 
@@ -56,17 +60,18 @@ private slots:
         QCOMPARE(output.completionHandle, DataRelay::RequestHandle(42));
         QCOMPARE(output.message.kind, DataRelay::MessageKind::Error);
         QCOMPARE(output.message.correlationId, input.correlationId);
-        QCOMPARE(output.message.metadata.value("control.status").toInt(), 501);
+        QCOMPARE(output.message.metadata.value("control.status").toInt(), 409);
         QVERIFY(!output.message.metadata.contains("http.status"));
         const auto body
             = QJsonDocument::fromJson(output.message.payload).object();
-        QCOMPARE(body.value("code").toInt(), 501);
+        QCOMPARE(body.value("code").toInt(), 409);
     }
 
     void httpMetadataAddsHttpResponseFields()
     {
         TengdenSimulatorProtocol protocol;
         QString error;
+        QVERIFY2(protocol.configure(validConfig(), &error), qPrintable(error));
         QVERIFY2(protocol.activate(activationContext(), &error),
                  qPrintable(error));
 
@@ -76,8 +81,8 @@ private slots:
         const auto outputs = protocol.process(input, routeContext());
         QCOMPARE(outputs.size(), 1);
         const auto& metadata = outputs.first().message.metadata;
-        QCOMPARE(metadata.value("control.status").toInt(), 501);
-        QCOMPARE(metadata.value("http.status").toInt(), 501);
+        QCOMPARE(metadata.value("control.status").toInt(), 409);
+        QCOMPARE(metadata.value("http.status").toInt(), 409);
         const auto headers = metadata.value("http.headers").toArray();
         QVERIFY(std::any_of(
             headers.cbegin(),
@@ -94,6 +99,7 @@ private slots:
     {
         TengdenSimulatorProtocol protocol;
         QString error;
+        QVERIFY2(protocol.configure(validConfig(), &error), qPrintable(error));
         QVERIFY2(protocol.activate(activationContext(), &error),
                  qPrintable(error));
         const auto input
@@ -109,6 +115,80 @@ private slots:
                  DataRelay::RequestHandle(42));
     }
 
+    void publishResolvesScenarioBeforeEncoding()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        const auto archive = storedZip(
+            {{"PAC3/scenario.xml", scenarioXml(airplaneXml())}});
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            auto* socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [socket, archive] {
+                socket->readAll();
+                const auto headers
+                    = QByteArray("HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Length: ")
+                      + QByteArray::number(archive.size())
+                      + "\r\nConnection: close\r\n\r\n";
+                socket->write(headers + archive);
+                socket->disconnectFromHost();
+            });
+        });
+
+        TengdenSimulatorProtocol protocol;
+        QString error;
+        QVERIFY2(protocol.configure(validConfig(), &error), qPrintable(error));
+        QVERIFY2(protocol.activate(activationContext(), &error),
+                 qPrintable(error));
+        QSignalSpy ready(&protocol, &DataRelay::IForwardProtocol::outboundReady);
+        auto publish = validPublish();
+        auto scenario = publish.value("scenario").toObject();
+        scenario.insert(
+            "url",
+            QStringLiteral("http://127.0.0.1:%1/scenario.zip")
+                .arg(server.serverPort()));
+        publish.insert("scenario", scenario);
+
+        QVERIFY(protocol.process(httpRequest("/trainControl", publish),
+                                 routeContext())
+                    .isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 3000);
+        const auto outputs
+            = qvariant_cast<QList<DataRelay::ProtocolOutput>>(
+                ready.takeFirst().constFirst());
+        QCOMPARE(outputs.size(), 1);
+        QCOMPARE(outputs.constFirst()
+                     .message.metadata.value("control.status").toInt(),
+                 501);
+
+        const auto afterFailure = protocol.process(
+            httpRequest("/showTagControl",
+                        QJsonObject{{"trainId", 123}, {"state", 1}}),
+            routeContext());
+        QCOMPARE(afterFailure.size(), 1);
+        QCOMPARE(afterFailure.constFirst()
+                     .message.metadata.value("control.status").toInt(),
+                 409);
+    }
+
+    void publishRejectsRelativeScenarioUrl()
+    {
+        TengdenSimulatorProtocol protocol;
+        QString error;
+        QVERIFY2(protocol.configure(validConfig(), &error), qPrintable(error));
+        QVERIFY2(protocol.activate(activationContext(), &error),
+                 qPrintable(error));
+        auto publish = validPublish();
+        auto scenario = publish.value("scenario").toObject();
+        scenario.insert("url", "/scenario.zip");
+        publish.insert("scenario", scenario);
+        const auto outputs = protocol.process(
+            httpRequest("/trainControl", publish), routeContext());
+        QCOMPARE(outputs.size(), 1);
+        QCOMPARE(outputs.constFirst()
+                     .message.metadata.value("control.status").toInt(),
+                 400);
+    }
+
     void eventFailuresDoNotProduceResponses_data()
     {
         QTest::addColumn<QJsonObject>("body");
@@ -122,6 +202,7 @@ private slots:
         QFETCH(QJsonObject, body);
         TengdenSimulatorProtocol protocol;
         QString error;
+        QVERIFY2(protocol.configure(validConfig(), &error), qPrintable(error));
         QVERIFY2(protocol.activate(activationContext(), &error),
                  qPrintable(error));
         const auto input = controlMessage("/showTagControl",
@@ -183,5 +264,5 @@ private slots:
     }
 };
 
-QTEST_APPLESS_MAIN(ProtocolTest)
+QTEST_GUILESS_MAIN(ProtocolTest)
 #include "test_protocol.moc"

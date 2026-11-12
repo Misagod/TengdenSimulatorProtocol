@@ -12,12 +12,20 @@ TengdenSimulatorProtocol::TengdenSimulatorProtocol(QObject* parent)
 
 TengdenSimulatorProtocol::TengdenSimulatorProtocol(DataRelay::LoggerPtr logger,
                                                    QObject* parent)
-    : IForwardProtocol(std::move(logger), parent)
+    : IForwardProtocol(std::move(logger), parent), m_resolver(this)
 {
 }
 
-bool TengdenSimulatorProtocol::configure(const QJsonObject&, QString*)
+TengdenSimulatorProtocol::~TengdenSimulatorProtocol()
 {
+    m_resolver.cancel();
+}
+
+bool TengdenSimulatorProtocol::configure(const QJsonObject& config,
+                                         QString* error)
+{
+    if (!parsePluginConfig(config, &m_config, error)) return false;
+    m_resolver.configure(m_config);
     return true;
 }
 
@@ -31,7 +39,6 @@ bool TengdenSimulatorProtocol::activate(
             && channel.labels.value("role").toString()
                    == QStringLiteral("tengden-simulator"))
             targets.append(channel);
-
     if (targets.size() != 1)
     {
         if (error)
@@ -39,18 +46,9 @@ bool TengdenSimulatorProtocol::activate(
                          "Tengden Simulator Protocol requires exactly one UDP "
                          "channel with role=tengden-simulator in rule %1")
                          .arg(context.ruleId);
-        DR_LOG_ERROR("plugin.tengden-simulator", "activation_rejected")
-            << "Expected exactly one Tengden simulator UDP channel"
-            << DataRelay::field("rule_id", context.ruleId)
-            << DataRelay::field("target_count", targets.size());
         return false;
     }
-
     m_udpTargetId = targets.constFirst().instanceId;
-    DR_LOG_INFO("plugin.tengden-simulator", "activated")
-        << "Tengden Simulator protocol activated"
-        << DataRelay::field("rule_id", context.ruleId)
-        << DataRelay::field("udp_channel_id", m_udpTargetId);
     return true;
 }
 
@@ -66,96 +64,17 @@ QString TengdenSimulatorProtocol::allowedUdpTarget(
     return {};
 }
 
-QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
+QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::encodedOutputs(
     const DataRelay::MessageEnvelope& message,
-    const DataRelay::RouteContext& context)
+    DataRelay::RequestHandle completionHandle,
+    bool canRespond,
+    const QString& target,
+    const EncodeResult& encoded,
+    int responseStatus,
+    const QString& responseMessage) const
 {
-    if (message.kind != DataRelay::MessageKind::Request
-        && message.kind != DataRelay::MessageKind::Event)
-    {
-        DR_LOG_DEBUG("plugin.tengden-simulator", "message_kind_ignored")
-            << "Ignored a message kind that is not Request or Event"
-            << DataRelay::field("topic", message.topic)
-            << DataRelay::field("source_plugin", context.source.pluginId);
-        return {};
-    }
-
-    if (!RequestParser::supportsTopic(message.topic))
-    {
-        DR_LOG_DEBUG("plugin.tengden-simulator", "topic_ignored")
-            << "Ignored an unrelated control topic"
-            << DataRelay::field("topic", message.topic)
-            << DataRelay::field("source_plugin", context.source.pluginId);
-        return {};
-    }
-
-    const auto canRespond
-        = message.kind == DataRelay::MessageKind::Request
-          && context.requestHandle != DataRelay::InvalidRequestHandle;
-    if (message.kind == DataRelay::MessageKind::Request && !canRespond)
-        DR_LOG_WARNING("plugin.tengden-simulator", "request_handle_missing")
-            << "Processing a Request without a completion handle as an Event"
-            << DataRelay::field("topic", message.topic)
-            << DataRelay::field("source_plugin", context.source.pluginId);
-
-    ControlRequest request;
-    ParseError parseError;
-    if (!m_parser.parse(message, &request, &parseError))
-    {
-        DR_LOG_WARNING("plugin.tengden-simulator", "request_rejected")
-            << "Rejected training control request"
-            << DataRelay::field("topic", message.topic)
-            << DataRelay::field("status", parseError.code)
-            << DataRelay::field("reason", parseError.message);
-        if (!canRespond)
-            return {};
-        return {controlResponse(message,
-                                context.requestHandle,
-                                parseError.code,
-                                parseError.message)};
-    }
-
-    DR_LOG_INFO("plugin.tengden-simulator", "request_validated")
-        << "Validated training control request"
-        << DataRelay::field("topic", message.topic)
-        << DataRelay::field("source_plugin", context.source.pluginId)
-        << DataRelay::field("train_id", requestTrainId(request))
-        << DataRelay::field("control_type", requestTypeName(request));
-
-    EncodeResult encoded;
-    if (!m_encoder.encode(request, &encoded))
-    {
-        DR_LOG_WARNING("plugin.tengden-simulator", "encoding_unavailable")
-            << "Tengden multicast encoding is not available"
-            << DataRelay::field("train_id", requestTrainId(request))
-            << DataRelay::field("control_type", requestTypeName(request));
-        if (!canRespond)
-            return {};
-        return {controlResponse(
-            message,
-            context.requestHandle,
-            501,
-            encoded.error.isEmpty()
-                ? QStringLiteral(
-                      "Tengden multicast protocol is not implemented")
-                : encoded.error)};
-    }
-
-    const auto target = allowedUdpTarget(context);
-    if (target.isEmpty())
-    {
-        if (!canRespond)
-            return {};
-        return {controlResponse(
-            message,
-            context.requestHandle,
-            500,
-            QStringLiteral(
-                "Configured UDP target is not allowed by this route"))};
-    }
-
     QList<DataRelay::ProtocolOutput> outputs;
-    outputs.reserve(encoded.datagrams.size() + 1);
+    outputs.reserve(encoded.datagrams.size() + (canRespond ? 1 : 0));
     for (const auto& datagram : encoded.datagrams)
     {
         DataRelay::MessageEnvelope outbound;
@@ -170,10 +89,186 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
     }
     if (canRespond)
         outputs.append(controlResponse(message,
-                                       context.requestHandle,
-                                       200,
-                                       QStringLiteral("Accepted")));
+                                       completionHandle,
+                                       responseStatus,
+                                       responseMessage));
     return outputs;
+}
+
+void TengdenSimulatorProtocol::finishPublish(ScenarioResolveResult result)
+{
+    if (!m_pendingPublish) return;
+    auto pending = std::move(*m_pendingPublish);
+    m_pendingPublish.reset();
+    if (result.error)
+    {
+        m_training.rollbackPublish();
+        DR_LOG_WARNING("plugin.tengden-simulator", "scenario_rejected")
+            << "Rejected training scenario"
+            << DataRelay::field("train_id", pending.request.trainId)
+            << DataRelay::field("status", result.error->status)
+            << DataRelay::field("reason", result.error->message);
+        if (pending.canRespond)
+            emit outboundReady({controlResponse(pending.message,
+                                                pending.completionHandle,
+                                                result.error->status,
+                                                result.error->message)});
+        return;
+    }
+
+    ControlRequest request = pending.request;
+    EncodeResult encoded;
+    if (!m_encoder.encode(request, &encoded))
+    {
+        m_training.rollbackPublish();
+        if (pending.canRespond)
+            emit outboundReady({controlResponse(
+                pending.message,
+                pending.completionHandle,
+                501,
+                encoded.error.isEmpty()
+                    ? QStringLiteral("Tengden multicast protocol is not implemented")
+                    : encoded.error)});
+        return;
+    }
+
+    const auto sourceScenario = pending.request.source.value("scenario").toObject();
+    ActiveTraining active;
+    active.trainId = pending.request.trainId;
+    active.scenarioId = qint64(sourceScenario.value("id").toDouble());
+    active.scenarioUrl = result.scenario->url;
+    active.airplane = result.scenario->selectedAirplane;
+    QString stateError;
+    if (!m_training.commitPublish(active, &stateError))
+    {
+        m_training.rollbackPublish();
+        if (pending.canRespond)
+            emit outboundReady({controlResponse(pending.message,
+                                                pending.completionHandle,
+                                                409,
+                                                stateError)});
+        return;
+    }
+
+    const auto outputs = encodedOutputs(pending.message,
+                                        pending.completionHandle,
+                                        pending.canRespond,
+                                        pending.targetChannelId,
+                                        encoded,
+                                        200,
+                                        QStringLiteral("Accepted"));
+    if (!outputs.isEmpty()) emit outboundReady(outputs);
+}
+
+QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
+    const DataRelay::MessageEnvelope& message,
+    const DataRelay::RouteContext& context)
+{
+    if (message.kind != DataRelay::MessageKind::Request
+        && message.kind != DataRelay::MessageKind::Event)
+        return {};
+    if (!RequestParser::supportsTopic(message.topic)) return {};
+
+    const auto canRespond
+        = message.kind == DataRelay::MessageKind::Request
+          && context.requestHandle != DataRelay::InvalidRequestHandle;
+    ControlRequest request;
+    ParseError parseError;
+    if (!m_parser.parse(message, &request, &parseError))
+    {
+        if (!canRespond) return {};
+        return {controlResponse(message,
+                                context.requestHandle,
+                                parseError.code,
+                                parseError.message)};
+    }
+
+    const auto* train = std::get_if<TrainControlRequest>(&request);
+    if (train && train->state == 1)
+    {
+        QString detail;
+        if (!m_training.beginPublish(train->trainId, &detail))
+        {
+            if (!canRespond) return {};
+            return {controlResponse(message, context.requestHandle, 409, detail)};
+        }
+        const auto target = allowedUdpTarget(context);
+        if (target.isEmpty())
+        {
+            m_training.rollbackPublish();
+            if (!canRespond) return {};
+            return {controlResponse(
+                message,
+                context.requestHandle,
+                500,
+                QStringLiteral("Configured UDP target is not allowed by this route"))};
+        }
+
+        const auto url = QUrl(train->source.value("scenario")
+                                  .toObject()
+                                  .value("url")
+                                  .toString());
+        m_pendingPublish = PendingPublish{*train,
+                                          message,
+                                          context.requestHandle,
+                                          target,
+                                          canRespond};
+        if (!m_resolver.resolve(
+                url,
+                [this](ScenarioResolveResult result) {
+                    finishPublish(std::move(result));
+                },
+                &detail))
+        {
+            m_pendingPublish.reset();
+            m_training.rollbackPublish();
+            if (!canRespond) return {};
+            return {controlResponse(message, context.requestHandle, 400, detail)};
+        }
+        return {};
+    }
+
+    QString stateError;
+    if (!m_training.authorize(requestTrainId(request), &stateError))
+    {
+        if (!canRespond) return {};
+        return {controlResponse(message,
+                                context.requestHandle,
+                                409,
+                                stateError)};
+    }
+
+    EncodeResult encoded;
+    if (!m_encoder.encode(request, &encoded))
+    {
+        if (!canRespond) return {};
+        return {controlResponse(
+            message,
+            context.requestHandle,
+            501,
+            encoded.error.isEmpty()
+                ? QStringLiteral("Tengden multicast protocol is not implemented")
+                : encoded.error)};
+    }
+    const auto target = allowedUdpTarget(context);
+    if (target.isEmpty())
+    {
+        if (!canRespond) return {};
+        return {controlResponse(
+            message,
+            context.requestHandle,
+            500,
+            QStringLiteral("Configured UDP target is not allowed by this route"))};
+    }
+    if (train && train->state == 5)
+        m_training.completeEnd(train->trainId, nullptr);
+    return encodedOutputs(message,
+                          context.requestHandle,
+                          canRespond,
+                          target,
+                          encoded,
+                          200,
+                          QStringLiteral("Accepted"));
 }
 
 }  // namespace TengdenSimulator

@@ -9,6 +9,35 @@ version therefore returns HTTP 501 for every otherwise valid request and never
 emits placeholder datagrams. The only downstream protocol TODO is isolated in
 `core/multicast_encoder.cpp`.
 
+## Protocol configuration
+
+Each protocol instance controls one scenario aircraft. Configure its two
+hexadecimal identity fields and optional download limits:
+
+```json
+{
+  "typeCode": "0X7696",
+  "planeCode": "0X1",
+  "downloadTimeoutMs": 10000,
+  "maxScenarioArchiveBytes": 67108864,
+  "maxScenarioXmlBytes": 4194304
+}
+```
+
+On a `state=1` training publication, `scenario.url` must be an absolute HTTP
+or HTTPS URL. The plugin downloads the ZIP package, locates the single
+`scenario.xml` at any directory depth, parses every `airplane`, and requires
+the configured `typeCode` and `planeCode` to identify exactly one aircraft.
+Codes are compared as hexadecimal numbers, so prefixes, case, and leading
+zeroes do not affect matching.
+
+While publication is pending, other controls are rejected. Once publication
+is accepted by the downstream encoder, every subsequent control and guidance
+request must have the active `trainId`; an accepted `state=5` ends that
+training. Because multicast encoding is currently unavailable, a successfully
+resolved scenario still reaches the existing 501 response and is not committed
+as active training.
+
 ## Supported topics
 
 - `/trainControl`
@@ -67,5 +96,5 @@ cmake --build --preset windows-msvc-debug
 ctest --preset windows-msvc-debug
 ```
 
-The plugin ID is `builtin.tengden-simulator`, its initial version is `0.1.0`,
+The plugin ID is `builtin.tengden-simulator`, its version is `0.2.0`,
 and it declares itself as a non-bidirectional protocol plugin.

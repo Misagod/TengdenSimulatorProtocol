@@ -4,8 +4,115 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <datarelay/types.hpp>
+#include <zlib.h>
 
 namespace TestSupport {
+
+inline QJsonObject validConfig()
+{
+    return {{"typeCode", "0X7696"},
+            {"planeCode", "0X1"},
+            {"downloadTimeoutMs", 2000},
+            {"maxScenarioArchiveBytes", 1024 * 1024},
+            {"maxScenarioXmlBytes", 256 * 1024}};
+}
+
+inline void append16(QByteArray* bytes, quint16 value)
+{
+    bytes->append(char(value & 0xff));
+    bytes->append(char((value >> 8) & 0xff));
+}
+
+inline void append32(QByteArray* bytes, quint32 value)
+{
+    append16(bytes, quint16(value & 0xffff));
+    append16(bytes, quint16(value >> 16));
+}
+
+inline QByteArray storedZip(
+    const QList<QPair<QByteArray, QByteArray>>& entries)
+{
+    struct Central
+    {
+        QByteArray name;
+        QByteArray data;
+        quint32 crc = 0;
+        quint32 offset = 0;
+    };
+    QList<Central> central;
+    QByteArray out;
+    for (const auto& pair : entries)
+    {
+        Central item{pair.first,
+                     pair.second,
+                     quint32(crc32(0,
+                                   reinterpret_cast<const Bytef*>(
+                                       pair.second.constData()),
+                                   uInt(pair.second.size()))),
+                     quint32(out.size())};
+        append32(&out, 0x04034b50);
+        append16(&out, 20);
+        append16(&out, 0);
+        append16(&out, 0);
+        append16(&out, 0);
+        append16(&out, 0);
+        append32(&out, item.crc);
+        append32(&out, quint32(item.data.size()));
+        append32(&out, quint32(item.data.size()));
+        append16(&out, quint16(item.name.size()));
+        append16(&out, 0);
+        out += item.name;
+        out += item.data;
+        central.append(item);
+    }
+    const auto directoryOffset = quint32(out.size());
+    for (const auto& item : central)
+    {
+        append32(&out, 0x02014b50);
+        append16(&out, 20);
+        append16(&out, 20);
+        append16(&out, 0);
+        append16(&out, 0);
+        append16(&out, 0);
+        append16(&out, 0);
+        append32(&out, item.crc);
+        append32(&out, quint32(item.data.size()));
+        append32(&out, quint32(item.data.size()));
+        append16(&out, quint16(item.name.size()));
+        append16(&out, 0);
+        append16(&out, 0);
+        append16(&out, 0);
+        append16(&out, 0);
+        append32(&out, 0);
+        append32(&out, item.offset);
+        out += item.name;
+    }
+    const auto directorySize = quint32(out.size()) - directoryOffset;
+    append32(&out, 0x06054b50);
+    append16(&out, 0);
+    append16(&out, 0);
+    append16(&out, quint16(central.size()));
+    append16(&out, quint16(central.size()));
+    append32(&out, directorySize);
+    append32(&out, directoryOffset);
+    append16(&out, 0);
+    return out;
+}
+
+inline QByteArray scenarioXml(const QByteArray& airplanes)
+{
+    return QByteArray("<?xml version=\"1.0\"?><scenario><enitys>")
+           + airplanes + "</enitys></scenario>";
+}
+
+inline QByteArray airplaneXml(const QByteArray& type = "0X7696",
+                              const QByteArray& plane = "0X1",
+                              const QByteArray& name = "uav1")
+{
+    return QByteArray("<airplane><typeCode>") + type
+           + "</typeCode><name>" + name + "</name><planeCode>" + plane
+           + "</planeCode><position><longitude>119</longitude></position></airplane>";
+}
 
 inline DataRelay::MessageEnvelope controlMessage(
     const QString& topic,
@@ -161,7 +268,7 @@ inline QJsonObject validPublish()
             {"scenario",
              QJsonObject{{"id", 10},
                          {"name", "Scenario"},
-                         {"url", "/scenario.zip"}}},
+                         {"url", "http://127.0.0.1/scenario.zip"}}},
             {"engineSeat", engineSeat},
             {"planes", QJsonArray{plane}}};
 }

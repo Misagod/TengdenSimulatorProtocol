@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    project(DataRelayTengdenSimulatorProtocol VERSION 0.1.0 LANGUAGES CXX)
+    project(DataRelayTengdenSimulatorProtocol VERSION 0.2.0 LANGUAGES CXX)
 endif()
 
 set(CMAKE_CXX_STANDARD 17)
@@ -32,7 +32,14 @@ endif()
 set(CMAKE_DEBUG_POSTFIX "d" CACHE STRING
     "Filename postfix for Debug libraries")
 
-find_package(Qt6 6.9 REQUIRED COMPONENTS Core)
+find_package(Qt6 6.9 REQUIRED COMPONENTS Core Network)
+find_package(ZLIB QUIET)
+if(TARGET ZLIB::ZLIB)
+    set(TENGDEN_ZLIB_TARGET ZLIB::ZLIB)
+else()
+    find_package(Qt6ZlibPrivate 6.9 CONFIG REQUIRED)
+    set(TENGDEN_ZLIB_TARGET Qt6::ZlibPrivate)
+endif()
 if(NOT TARGET DataRelay::Sdk)
     find_package(DataRelaySdk 3.0 CONFIG REQUIRED)
 endif()
@@ -51,6 +58,17 @@ endif()
 add_library(tengden_simulator_protocol_core STATIC
     tengden_simulator_protocol.hpp
     tengden_simulator_protocol.cpp
+    configuration/plugin_config.hpp
+    configuration/plugin_config.cpp
+    scenario/scenario_types.hpp
+    scenario/zip_archive_reader.hpp
+    scenario/zip_archive_reader.cpp
+    scenario/scenario_parser.hpp
+    scenario/scenario_parser.cpp
+    scenario/scenario_resolver.hpp
+    scenario/scenario_resolver.cpp
+    training/training_session.hpp
+    training/training_session.cpp
     core/control_request.hpp
     core/request_parser.hpp
     core/request_parser.cpp
@@ -63,7 +81,7 @@ add_library(tengden_simulator_protocol_core STATIC
 target_include_directories(tengden_simulator_protocol_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(tengden_simulator_protocol_core PUBLIC
-    DataRelay::Sdk Qt6::Core)
+    DataRelay::Sdk Qt6::Network ${TENGDEN_ZLIB_TARGET})
 set_target_properties(tengden_simulator_protocol_core PROPERTIES
     POSITION_INDEPENDENT_CODE ON)
 
@@ -132,6 +150,14 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 
         tengden_add_test(tengden_request_parser_tests
             tests/test_request_parser.cpp)
+        tengden_add_test(tengden_plugin_config_tests
+            tests/test_plugin_config.cpp)
+        tengden_add_test(tengden_scenario_archive_tests
+            tests/test_scenario_archive.cpp)
+        tengden_add_test(tengden_scenario_parser_tests
+            tests/test_scenario_parser.cpp)
+        tengden_add_test(tengden_training_session_tests
+            tests/test_training_session.cpp)
         tengden_add_test(tengden_protocol_tests
             tests/test_protocol.cpp)
     endif()

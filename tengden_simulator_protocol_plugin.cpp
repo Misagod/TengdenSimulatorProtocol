@@ -1,3 +1,4 @@
+#include <QJsonArray>
 #include <datarelay/plugin_api.hpp>
 #include <tengden_simulator_protocol.hpp>
 #include <utility>
@@ -28,7 +29,7 @@ public:
     {
         return {QStringLiteral("builtin.tengden-simulator"),
                 tr("Tengden Simulator Protocol"),
-                QStringLiteral("0.1.0"),
+                QStringLiteral("0.2.0"),
                 tr("Bridge training-control HTTP requests to the Tengden "
                    "simulator multicast protocol")};
     }
@@ -39,7 +40,37 @@ public:
     QJsonObject configurationSchema() const override
     {
         return {{"type", "object"},
-                {"properties", QJsonObject{}},
+                {"uiOrder",
+                 QJsonArray{"typeCode",
+                            "planeCode",
+                            "downloadTimeoutMs",
+                            "maxScenarioArchiveBytes",
+                            "maxScenarioXmlBytes"}},
+                {"properties",
+                 QJsonObject{
+                     {"typeCode",
+                      QJsonObject{{"type", "string"},
+                                  {"title", tr("Aircraft type code (hex)")}}},
+                     {"planeCode",
+                      QJsonObject{{"type", "string"},
+                                  {"title", tr("Aircraft plane code (hex)")}}},
+                     {"downloadTimeoutMs",
+                      QJsonObject{{"type", "integer"},
+                                  {"minimum", 1000},
+                                  {"maximum", 300000},
+                                  {"default", 10000},
+                                  {"title", tr("Scenario download timeout (ms)")}}},
+                     {"maxScenarioArchiveBytes",
+                      QJsonObject{{"type", "integer"},
+                                  {"minimum", 1024},
+                                  {"default", 67108864},
+                                  {"title", tr("Maximum scenario package bytes")}}},
+                     {"maxScenarioXmlBytes",
+                      QJsonObject{{"type", "integer"},
+                                  {"minimum", 1},
+                                  {"default", 4194304},
+                                  {"title", tr("Maximum scenario.xml bytes")}}}}},
+                {"required", QJsonArray{"typeCode", "planeCode"}},
                 {"additionalProperties", false}};
     }
     IForwardProtocol* create(LoggerPtr logger,
