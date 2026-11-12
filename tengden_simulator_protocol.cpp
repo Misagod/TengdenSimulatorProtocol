@@ -70,14 +70,33 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
     const DataRelay::MessageEnvelope& message,
     const DataRelay::RouteContext& context)
 {
-    if (context.source.pluginId != QStringLiteral("builtin.http")
-        || message.kind != DataRelay::MessageKind::Request)
+    if (message.kind != DataRelay::MessageKind::Request
+        && message.kind != DataRelay::MessageKind::Event)
     {
-        DR_LOG_WARNING("plugin.tengden-simulator", "message_ignored")
-            << "Ignored a message that is not an HTTP request"
+        DR_LOG_DEBUG("plugin.tengden-simulator", "message_kind_ignored")
+            << "Ignored a message kind that is not Request or Event"
+            << DataRelay::field("topic", message.topic)
             << DataRelay::field("source_plugin", context.source.pluginId);
         return {};
     }
+
+    if (!RequestParser::supportsTopic(message.topic))
+    {
+        DR_LOG_DEBUG("plugin.tengden-simulator", "topic_ignored")
+            << "Ignored an unrelated control topic"
+            << DataRelay::field("topic", message.topic)
+            << DataRelay::field("source_plugin", context.source.pluginId);
+        return {};
+    }
+
+    const auto canRespond
+        = message.kind == DataRelay::MessageKind::Request
+          && context.requestHandle != DataRelay::InvalidRequestHandle;
+    if (message.kind == DataRelay::MessageKind::Request && !canRespond)
+        DR_LOG_WARNING("plugin.tengden-simulator", "request_handle_missing")
+            << "Processing a Request without a completion handle as an Event"
+            << DataRelay::field("topic", message.topic)
+            << DataRelay::field("source_plugin", context.source.pluginId);
 
     ControlRequest request;
     ParseError parseError;
@@ -85,21 +104,21 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
     {
         DR_LOG_WARNING("plugin.tengden-simulator", "request_rejected")
             << "Rejected training control request"
-            << DataRelay::field("endpoint",
-                                message.metadata.value("http.path").toString())
-            << DataRelay::field("http_status", parseError.httpStatus)
+            << DataRelay::field("topic", message.topic)
+            << DataRelay::field("status", parseError.code)
             << DataRelay::field("reason", parseError.message);
-        return {httpResponse(message,
-                             context.requestHandle,
-                             parseError.httpStatus,
-                             parseError.message,
-                             parseError.includeAllowPost)};
+        if (!canRespond)
+            return {};
+        return {controlResponse(message,
+                                context.requestHandle,
+                                parseError.code,
+                                parseError.message)};
     }
 
     DR_LOG_INFO("plugin.tengden-simulator", "request_validated")
         << "Validated training control request"
-        << DataRelay::field("endpoint",
-                            message.metadata.value("http.path").toString())
+        << DataRelay::field("topic", message.topic)
+        << DataRelay::field("source_plugin", context.source.pluginId)
         << DataRelay::field("train_id", requestTrainId(request))
         << DataRelay::field("control_type", requestTypeName(request));
 
@@ -110,7 +129,9 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
             << "Tengden multicast encoding is not available"
             << DataRelay::field("train_id", requestTrainId(request))
             << DataRelay::field("control_type", requestTypeName(request));
-        return {httpResponse(
+        if (!canRespond)
+            return {};
+        return {controlResponse(
             message,
             context.requestHandle,
             501,
@@ -122,12 +143,16 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
 
     const auto target = allowedUdpTarget(context);
     if (target.isEmpty())
-        return {httpResponse(
+    {
+        if (!canRespond)
+            return {};
+        return {controlResponse(
             message,
             context.requestHandle,
             500,
             QStringLiteral(
                 "Configured UDP target is not allowed by this route"))};
+    }
 
     QList<DataRelay::ProtocolOutput> outputs;
     outputs.reserve(encoded.datagrams.size() + 1);
@@ -143,10 +168,11 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
         output.targetChannelId = target;
         outputs.append(std::move(output));
     }
-    outputs.append(httpResponse(message,
-                                context.requestHandle,
-                                200,
-                                QStringLiteral("Accepted")));
+    if (canRespond)
+        outputs.append(controlResponse(message,
+                                       context.requestHandle,
+                                       200,
+                                       QStringLiteral("Accepted")));
     return outputs;
 }
 

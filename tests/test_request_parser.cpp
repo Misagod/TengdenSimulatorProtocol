@@ -12,7 +12,7 @@ class RequestParserTest final : public QObject
 private slots:
     void acceptsAllEndpoints_data()
     {
-        QTest::addColumn<QString>("path");
+        QTest::addColumn<QString>("topic");
         QTest::addColumn<QJsonObject>("body");
         QTest::addColumn<QString>("type");
 
@@ -40,14 +40,14 @@ private slots:
 
     void acceptsAllEndpoints()
     {
-        QFETCH(QString, path);
+        QFETCH(QString, topic);
         QFETCH(QJsonObject, body);
         QFETCH(QString, type);
         body.insert("futureOptionalField", true);
 
         ControlRequest request;
         ParseError error;
-        QVERIFY2(m_parser.parse(httpRequest(path, body), &request, &error),
+        QVERIFY2(m_parser.parse(controlMessage(topic, body), &request, &error),
                  qPrintable(error.message));
         QCOMPARE(requestTypeName(request), type);
         QCOMPARE(requestTrainId(request), 123);
@@ -57,7 +57,7 @@ private slots:
     {
         ControlRequest request;
         ParseError error;
-        QVERIFY2(m_parser.parse(httpRequest("/trainControl", validPublish()),
+        QVERIFY2(m_parser.parse(controlMessage("/trainControl", validPublish()),
                                 &request,
                                 &error),
                  qPrintable(error.message));
@@ -68,7 +68,7 @@ private slots:
                                   {"computerHostId", 3001},
                                   {"softwareId", 4001},
                                   {"operation", "restart-software"}};
-        QVERIFY2(m_parser.parse(httpRequest("/trainControl", restart),
+        QVERIFY2(m_parser.parse(controlMessage("/trainControl", restart),
                                 &request,
                                 &error),
                  qPrintable(error.message));
@@ -78,36 +78,53 @@ private slots:
                                {"state", 6},
                                {"recordName", "checkpoint"},
                                {"recordTag", "record-1"}};
-        QVERIFY2(m_parser.parse(httpRequest("/trainControl", save),
+        QVERIFY2(m_parser.parse(controlMessage("/trainControl", save),
                                 &request,
                                 &error),
                  qPrintable(error.message));
     }
 
-    void rejectsHttpEnvelopeErrors_data()
+    void acceptsRegardlessOfTransportMetadata()
     {
-        QTest::addColumn<DataRelay::MessageEnvelope>("message");
-        QTest::addColumn<int>("status");
-
-        QTest::newRow("method")
-            << httpRequest("/sendEMI", validEmi(), "GET") << 405;
-        QTest::newRow("path") << httpRequest("/api/sendEMI", validEmi()) << 404;
-        QTest::newRow("content-type")
-            << httpRequest("/sendEMI", validEmi(), "POST", "text/plain") << 415;
-        auto malformed = httpRequest("/sendEMI", validEmi());
-        malformed.payload = "{";
-        QTest::newRow("json") << malformed << 400;
+        ControlRequest request;
+        ParseError error;
+        const auto message
+            = httpRequest("/sendEMI", validEmi(), "GET", "text/plain");
+        QVERIFY2(m_parser.parse(message, &request, &error),
+                 qPrintable(error.message));
     }
 
-    void rejectsHttpEnvelopeErrors()
+    void acceptsOnlyCanonicalTopics_data()
     {
-        QFETCH(DataRelay::MessageEnvelope, message);
-        QFETCH(int, status);
+        QTest::addColumn<QString>("topic");
+        QTest::newRow("method-prefix") << "POST /sendEMI";
+        QTest::newRow("path-prefix") << "/api/sendEMI";
+        QTest::newRow("wrong-case") << "/sendEmi";
+        QTest::newRow("trailing-slash") << "/sendEMI/";
+        QTest::newRow("missing-slash") << "sendEMI";
+        QTest::newRow("unknown") << "/other";
+    }
+
+    void acceptsOnlyCanonicalTopics()
+    {
+        QFETCH(QString, topic);
+        QVERIFY(!RequestParser::supportsTopic(topic));
+        ControlRequest request;
+        ParseError error;
+        QVERIFY(!m_parser.parse(controlMessage(topic, validEmi()),
+                                &request,
+                                &error));
+        QCOMPARE(error.code, 400);
+    }
+
+    void rejectsMalformedJson()
+    {
+        auto message = controlMessage("/sendEMI", validEmi());
+        message.payload = "{";
         ControlRequest request;
         ParseError error;
         QVERIFY(!m_parser.parse(message, &request, &error));
-        QCOMPARE(error.httpStatus, status);
-        QCOMPARE(error.includeAllowPost, status == 405);
+        QCOMPARE(error.code, 400);
     }
 
     void rejectsInvalidTrainControls_data()
@@ -166,10 +183,10 @@ private slots:
         QFETCH(QJsonObject, body);
         ControlRequest request;
         ParseError error;
-        QVERIFY(!m_parser.parse(httpRequest("/trainControl", body),
+        QVERIFY(!m_parser.parse(controlMessage("/trainControl", body),
                                 &request,
                                 &error));
-        QCOMPARE(error.httpStatus, 400);
+        QCOMPARE(error.code, 400);
     }
 
     void rejectsEndpointSpecificErrors_data()
@@ -217,8 +234,8 @@ private slots:
         QFETCH(QJsonObject, body);
         ControlRequest request;
         ParseError error;
-        QVERIFY(!m_parser.parse(httpRequest(path, body), &request, &error));
-        QCOMPARE(error.httpStatus, 400);
+        QVERIFY(!m_parser.parse(controlMessage(path, body), &request, &error));
+        QCOMPARE(error.code, 400);
     }
 
 private:

@@ -7,19 +7,12 @@
 
 namespace TengdenSimulator {
 
-DataRelay::ProtocolOutput httpResponse(
+DataRelay::ProtocolOutput controlResponse(
     const DataRelay::MessageEnvelope& request,
     DataRelay::RequestHandle completionHandle,
     int status,
-    const QString& message,
-    bool includeAllowPost)
+    const QString& message)
 {
-    QJsonArray headers{
-        QJsonObject{{"name", "Content-Type"},
-                    {"value", "application/json; charset=utf-8"}}};
-    if (includeAllowPost)
-        headers.append(QJsonObject{{"name", "Allow"}, {"value", "POST"}});
-
     DataRelay::MessageEnvelope response;
     response.kind = status >= 400 ? DataRelay::MessageKind::Error
                                   : DataRelay::MessageKind::Response;
@@ -27,7 +20,18 @@ DataRelay::ProtocolOutput httpResponse(
     response.correlationId = request.correlationId;
     response.timestampUtc = QDateTime::currentDateTimeUtc();
     response.deadlineUtc = request.deadlineUtc;
-    response.metadata = {{"http.status", status}, {"http.headers", headers}};
+    response.metadata = {{"control.status", status},
+                         {"content.type", "application/json; charset=utf-8"}};
+    if (request.metadata.contains("http.method")
+        || request.metadata.contains("http.path"))
+    {
+        response.metadata.insert("http.status", status);
+        response.metadata.insert(
+            "http.headers",
+            QJsonArray{
+                QJsonObject{{"name", "Content-Type"},
+                            {"value", "application/json; charset=utf-8"}}});
+    }
     response.payload
         = QJsonDocument(QJsonObject{{"code", status}, {"msg", message}})
               .toJson(QJsonDocument::Compact);

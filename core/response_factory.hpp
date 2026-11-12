@@ -4,11 +4,10 @@
 
 namespace TengdenSimulator {
 
-DataRelay::ProtocolOutput httpResponse(
+DataRelay::ProtocolOutput controlResponse(
     const DataRelay::MessageEnvelope& request,
     DataRelay::RequestHandle completionHandle,
     int status,
-    const QString& message,
-    bool includeAllowPost = false);
+    const QString& message);
 
 }  // namespace TengdenSimulator

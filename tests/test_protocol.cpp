@@ -28,11 +28,45 @@ private slots:
         QVERIFY(!protocol.activate(context, &error));
     }
 
-    void validRequestReturns501WithoutDatagram()
+    void requestIsIndependentOfSourcePlugin_data()
+    {
+        QTest::addColumn<QString>("pluginId");
+        QTest::newRow("http") << "builtin.http";
+        QTest::newRow("mqtt") << "builtin.mqtt";
+        QTest::newRow("tcp") << "builtin.tcp";
+        QTest::newRow("udp") << "builtin.udp";
+        QTest::newRow("custom") << "vendor.custom-channel";
+    }
+
+    void requestIsIndependentOfSourcePlugin()
+    {
+        QFETCH(QString, pluginId);
+        TengdenSimulatorProtocol protocol;
+        QString error;
+        QVERIFY2(protocol.activate(activationContext(), &error),
+                 qPrintable(error));
+
+        const auto input
+            = controlMessage("/showTagControl",
+                             QJsonObject{{"trainId", 123}, {"state", 1}});
+        const auto outputs = protocol.process(input, routeContext(pluginId));
+        QCOMPARE(outputs.size(), 1);
+        const auto& output = outputs.constFirst();
+        QCOMPARE(output.targetChannelId, QString());
+        QCOMPARE(output.completionHandle, DataRelay::RequestHandle(42));
+        QCOMPARE(output.message.kind, DataRelay::MessageKind::Error);
+        QCOMPARE(output.message.correlationId, input.correlationId);
+        QCOMPARE(output.message.metadata.value("control.status").toInt(), 501);
+        QVERIFY(!output.message.metadata.contains("http.status"));
+        const auto body
+            = QJsonDocument::fromJson(output.message.payload).object();
+        QCOMPARE(body.value("code").toInt(), 501);
+    }
+
+    void httpMetadataAddsHttpResponseFields()
     {
         TengdenSimulatorProtocol protocol;
         QString error;
-        QVERIFY(protocol.configure({}, &error));
         QVERIFY2(protocol.activate(activationContext(), &error),
                  qPrintable(error));
 
@@ -41,19 +75,10 @@ private slots:
                           QJsonObject{{"trainId", 123}, {"state", 1}});
         const auto outputs = protocol.process(input, routeContext());
         QCOMPARE(outputs.size(), 1);
-        const auto& output = outputs.constFirst();
-        QCOMPARE(output.targetChannelId, QString());
-        QCOMPARE(output.completionHandle, DataRelay::RequestHandle(42));
-        QCOMPARE(output.message.kind, DataRelay::MessageKind::Error);
-        QCOMPARE(output.message.correlationId, input.correlationId);
-        QCOMPARE(output.message.metadata.value("http.status").toInt(), 501);
-        const auto body
-            = QJsonDocument::fromJson(output.message.payload).object();
-        QCOMPARE(body.value("code").toInt(), 501);
-        QVERIFY(!body.value("msg").toString().isEmpty());
-
-        const auto headers
-            = output.message.metadata.value("http.headers").toArray();
+        const auto& metadata = outputs.first().message.metadata;
+        QCOMPARE(metadata.value("control.status").toInt(), 501);
+        QCOMPARE(metadata.value("http.status").toInt(), 501);
+        const auto headers = metadata.value("http.headers").toArray();
         QVERIFY(std::any_of(
             headers.cbegin(),
             headers.cend(),
@@ -65,67 +90,96 @@ private slots:
             }));
     }
 
-    void invalidRequestStatusIsPreserved_data()
+    void invalidRequestReturnsGeneric400()
     {
-        QTest::addColumn<DataRelay::MessageEnvelope>("message");
-        QTest::addColumn<int>("status");
-        QTest::newRow("not-found")
-            << httpRequest("/other", QJsonObject{}) << 404;
-        QTest::newRow("method") << httpRequest(
-            "/showTagControl",
-            QJsonObject{{"trainId", 123}, {"state", 1}},
-            "PUT") << 405;
-        QTest::newRow("media") << httpRequest(
-            "/showTagControl",
-            QJsonObject{{"trainId", 123}, {"state", 1}},
-            "POST",
-            "text/plain") << 415;
-        QTest::newRow("body")
-            << httpRequest("/showTagControl",
-                           QJsonObject{{"trainId", 123}, {"state", 3}})
-            << 400;
-    }
-
-    void invalidRequestStatusIsPreserved()
-    {
-        QFETCH(DataRelay::MessageEnvelope, message);
-        QFETCH(int, status);
         TengdenSimulatorProtocol protocol;
         QString error;
-        QVERIFY(protocol.activate(activationContext(), &error));
-        const auto outputs = protocol.process(message, routeContext());
+        QVERIFY2(protocol.activate(activationContext(), &error),
+                 qPrintable(error));
+        const auto input
+            = controlMessage("/showTagControl",
+                             QJsonObject{{"trainId", 123}, {"state", 3}});
+        const auto outputs
+            = protocol.process(input, routeContext("builtin.mqtt"));
         QCOMPARE(outputs.size(), 1);
-        QCOMPARE(outputs.first().message.metadata.value("http.status").toInt(),
-                 status);
+        QCOMPARE(
+            outputs.first().message.metadata.value("control.status").toInt(),
+            400);
         QCOMPARE(outputs.first().completionHandle,
                  DataRelay::RequestHandle(42));
-
-        if (status == 405)
-        {
-            const auto headers = outputs.first()
-                                     .message.metadata.value("http.headers")
-                                     .toArray();
-            QVERIFY(std::any_of(
-                headers.cbegin(),
-                headers.cend(),
-                [](const QJsonValue& value) {
-                    const auto header = value.toObject();
-                    return header.value("name").toString() == "Allow"
-                           && header.value("value").toString() == "POST";
-                }));
-        }
     }
 
-    void ignoresNonHttpSources()
+    void eventFailuresDoNotProduceResponses_data()
+    {
+        QTest::addColumn<QJsonObject>("body");
+        QTest::newRow("invalid") << QJsonObject{{"trainId", 123}, {"state", 3}};
+        QTest::newRow("encoder-unavailable")
+            << QJsonObject{{"trainId", 123}, {"state", 1}};
+    }
+
+    void eventFailuresDoNotProduceResponses()
+    {
+        QFETCH(QJsonObject, body);
+        TengdenSimulatorProtocol protocol;
+        QString error;
+        QVERIFY2(protocol.activate(activationContext(), &error),
+                 qPrintable(error));
+        const auto input = controlMessage("/showTagControl",
+                                          body,
+                                          DataRelay::MessageKind::Event);
+        QVERIFY(
+            protocol.process(input, routeContext("builtin.mqtt")).isEmpty());
+    }
+
+    void ignoresNonCanonicalTopics_data()
+    {
+        QTest::addColumn<QString>("topic");
+        QTest::newRow("method-prefix") << "POST /showTagControl";
+        QTest::newRow("path-prefix") << "/api/showTagControl";
+        QTest::newRow("wrong-case") << "/showtagControl";
+        QTest::newRow("unknown") << "/other";
+    }
+
+    void ignoresNonCanonicalTopics()
+    {
+        QFETCH(QString, topic);
+        TengdenSimulatorProtocol protocol;
+        const auto input
+            = controlMessage(topic,
+                             QJsonObject{{"trainId", 123}, {"state", 1}});
+        QVERIFY(protocol.process(input, routeContext()).isEmpty());
+    }
+
+    void ignoresNonInputKinds_data()
+    {
+        QTest::addColumn<DataRelay::MessageKind>("kind");
+        QTest::newRow("response") << DataRelay::MessageKind::Response;
+        QTest::newRow("error") << DataRelay::MessageKind::Error;
+        QTest::newRow("unspecified") << DataRelay::MessageKind::Unspecified;
+    }
+
+    void ignoresNonInputKinds()
+    {
+        QFETCH(DataRelay::MessageKind, kind);
+        TengdenSimulatorProtocol protocol;
+        const auto input
+            = controlMessage("/showTagControl",
+                             QJsonObject{{"trainId", 123}, {"state", 1}},
+                             kind);
+        QVERIFY(protocol.process(input, routeContext()).isEmpty());
+    }
+
+    void requestWithoutHandleDoesNotProduceResponse()
     {
         TengdenSimulatorProtocol protocol;
-        auto context = routeContext();
-        context.source.pluginId = "builtin.udp";
-        const auto outputs = protocol.process(
-            httpRequest("/showTagControl",
-                        QJsonObject{{"trainId", 123}, {"state", 1}}),
-            context);
-        QVERIFY(outputs.isEmpty());
+        const auto input
+            = controlMessage("/showTagControl",
+                             QJsonObject{{"trainId", 123}, {"state", 1}});
+        QVERIFY(protocol
+                    .process(input,
+                             routeContext("builtin.mqtt",
+                                          DataRelay::InvalidRequestHandle))
+                    .isEmpty());
     }
 };
 

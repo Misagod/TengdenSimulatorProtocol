@@ -7,19 +7,29 @@
 
 namespace TestSupport {
 
+inline DataRelay::MessageEnvelope controlMessage(
+    const QString& topic,
+    const QJsonObject& body,
+    DataRelay::MessageKind kind = DataRelay::MessageKind::Request)
+{
+    DataRelay::MessageEnvelope message;
+    message.kind = kind;
+    message.messageId = QStringLiteral("request-1");
+    message.correlationId = QStringLiteral("correlation-1");
+    message.topic = topic;
+    message.payload = QJsonDocument(body).toJson(QJsonDocument::Compact);
+    return message;
+}
+
 inline DataRelay::MessageEnvelope httpRequest(
-    const QString& path,
+    const QString& topic,
     const QJsonObject& body,
     const QString& method = "POST",
     const QString& contentType = "application/json; charset=utf-8")
 {
-    DataRelay::MessageEnvelope message;
-    message.kind = DataRelay::MessageKind::Request;
-    message.messageId = QStringLiteral("request-1");
-    message.correlationId = QStringLiteral("correlation-1");
-    message.payload = QJsonDocument(body).toJson(QJsonDocument::Compact);
+    auto message = controlMessage(topic, body);
     message.metadata = {{"http.method", method},
-                        {"http.path", path},
+                        {"http.path", topic},
                         {"http.headers",
                          QJsonArray{QJsonObject{{"name", "Content-Type"},
                                                 {"value", contentType}}}}};
@@ -38,13 +48,15 @@ inline DataRelay::ChannelDescriptor channel(const QString& id,
     return channel;
 }
 
-inline DataRelay::RouteContext routeContext()
+inline DataRelay::RouteContext routeContext(
+    const QString& sourcePluginId = QStringLiteral("builtin.http"),
+    DataRelay::RequestHandle requestHandle = 42)
 {
     DataRelay::RouteContext context;
-    context.source = channel("http-1", "builtin.http");
+    context.source = channel("source-1", sourcePluginId);
     context.allowedTargets.append(
         channel("udp-1", "builtin.udp", "tengden-simulator"));
-    context.requestHandle = 42;
+    context.requestHandle = requestHandle;
     return context;
 }
 

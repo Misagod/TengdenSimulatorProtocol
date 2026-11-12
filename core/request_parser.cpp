@@ -1,4 +1,3 @@
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <core/request_parser.hpp>
@@ -7,41 +6,28 @@
 namespace TengdenSimulator {
 namespace {
 
-bool fail(ParseError* error, int status, const QString& message)
+bool fail(ParseError* error, int code, const QString& message)
 {
     if (error)
     {
-        error->httpStatus = status;
+        error->code = code;
         error->message = message;
     }
     return false;
 }
 
-QString headerValue(const QJsonObject& metadata, const QString& name)
-{
-    const auto headers = metadata.value("http.headers").toArray();
-    for (const auto& value : headers)
-    {
-        const auto header = value.toObject();
-        if (header.value("name").toString().compare(name, Qt::CaseInsensitive)
-            == 0)
-            return header.value("value").toString();
-    }
-    return {};
-}
-
-bool isKnownPath(const QString& path)
-{
-    return path == QStringLiteral("/trainControl")
-           || path == QStringLiteral("/sendWeather")
-           || path == QStringLiteral("/sendEMI")
-           || path == QStringLiteral("/showTagControl")
-           || path == QStringLiteral("/sendVirtualTroops")
-           || path == QStringLiteral("/sendTime")
-           || path == QStringLiteral("/sendEmergency");
-}
-
 }  // namespace
+
+bool RequestParser::supportsTopic(const QString& topic)
+{
+    return topic == QStringLiteral("/trainControl")
+           || topic == QStringLiteral("/sendWeather")
+           || topic == QStringLiteral("/sendEMI")
+           || topic == QStringLiteral("/showTagControl")
+           || topic == QStringLiteral("/sendVirtualTroops")
+           || topic == QStringLiteral("/sendTime")
+           || topic == QStringLiteral("/sendEmergency");
+}
 
 bool RequestParser::parse(const DataRelay::MessageEnvelope& message,
                           ControlRequest* request,
@@ -52,27 +38,8 @@ bool RequestParser::parse(const DataRelay::MessageEnvelope& message,
     if (error)
         *error = {};
 
-    const auto method = message.metadata.value("http.method").toString();
-    if (method.compare(QStringLiteral("POST"), Qt::CaseInsensitive) != 0)
-    {
-        if (error)
-            error->includeAllowPost = true;
-        return fail(error, 405, QStringLiteral("Only HTTP POST is supported"));
-    }
-
-    const auto path = message.metadata.value("http.path").toString();
-    if (!isKnownPath(path))
-        return fail(error, 404, QStringLiteral("Unknown control endpoint"));
-
-    const auto contentType
-        = headerValue(message.metadata, QStringLiteral("Content-Type"));
-    const auto mediaType = contentType.section(';', 0, 0).trimmed();
-    if (mediaType.compare(QStringLiteral("application/json"),
-                          Qt::CaseInsensitive)
-        != 0)
-        return fail(error,
-                    415,
-                    QStringLiteral("Content-Type must be application/json"));
+    if (!supportsTopic(message.topic))
+        return fail(error, 400, QStringLiteral("Unsupported control topic"));
 
     QJsonParseError jsonError;
     const auto document = QJsonDocument::fromJson(message.payload, &jsonError);
@@ -83,7 +50,7 @@ bool RequestParser::parse(const DataRelay::MessageEnvelope& message,
                         .arg(jsonError.errorString()));
 
     QString detail;
-    if (!validateRequest(path, document.object(), request, &detail))
+    if (!validateRequest(message.topic, document.object(), request, &detail))
         return fail(
             error,
             400,

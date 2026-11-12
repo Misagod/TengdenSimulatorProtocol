@@ -7,14 +7,14 @@ namespace TengdenSimulator {
 
 struct ParseError
 {
-    int httpStatus = 400;
+    int code = 400;
     QString message;
-    bool includeAllowPost = false;
 };
 
 class RequestParser final
 {
 public:
+    static bool supportsTopic(const QString& topic);
     bool parse(const DataRelay::MessageEnvelope& message,
                ControlRequest* request,
                ParseError* error) const;
