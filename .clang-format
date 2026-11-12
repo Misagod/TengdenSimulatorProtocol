@@ -1,0 +1,71 @@
+# base style
+BasedOnStyle: Google
+
+# indent
+IndentWidth: 4
+TabWidth: 4
+IndentAccessModifiers: false
+AccessModifierOffset: -4
+
+NamespaceIndentation: None
+
+# Keep function/lambda bodies expanded so a return statement always has its
+# own source line, which makes line breakpoints and stepping predictable.
+AllowShortFunctionsOnASingleLine: None
+AllowShortLambdasOnASingleLine: None
+AllowShortBlocksOnASingleLine: Never
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+DerivePointerAlignment: false
+PointerAlignment: Left
+
+# Brace break
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterClass: true
+  AfterControlStatement: true
+  AfterEnum: true
+  AfterFunction: true
+  AfterNamespace: false
+  AfterStruct: true
+  AfterUnion: true
+  BeforeCatch: true
+  BeforeElse: true
+  AfterExternBlock: false
+
+# Initializer
+BreakConstructorInitializers: BeforeColon
+ConstructorInitializerIndentWidth: 4
+ConstructorInitializerAllOnOneLineOrOnePerLine: true
+BreakConstructorInitializersBeforeComma: false
+AllowAllConstructorInitializersOnNextLine: false
+PackConstructorInitializers: Never
+
+# MAX count of characters
+ColumnLimit: 80
+
+# Break strategy
+BinPackArguments: false
+BinPackParameters: false
+AllowAllArgumentsOnNextLine: false
+AllowAllParametersOfDeclarationOnNextLine: false
+BreakBeforeBinaryOperators: All
+BreakBeforeTernaryOperators: true
+
+# Comment
+ReflowComments: true
+AlignTrailingComments: true
+
+# Preprocessor instruction
+IncludeBlocks: Regroup
+IndentPPDirectives: AfterHash
+
+# Qt class macros are standalone declarations. Teaching clang-format about
+# them prevents adjacent macros and access specifiers from being merged.
+StatementMacros:
+  - Q_OBJECT
+  - Q_GADGET
+  - Q_PLUGIN_METADATA
+  - Q_INTERFACES
+  - Q_PROPERTY
+  - Q_CLASSINFO
