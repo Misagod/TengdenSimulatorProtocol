@@ -76,6 +76,11 @@ private slots:
         context.availableChannels.append(
             channel("udp-2", "builtin.udp", "tengden-simulator"));
         QVERIFY(!protocol.activate(context, &error));
+
+        context = activationContext();
+        context.availableChannels.append(channel(
+            "status-2", "builtin.tcp", "training-center-status"));
+        QVERIFY(!protocol.activate(context, &error));
     }
 
     void requestIsIndependentOfSourcePlugin_data()

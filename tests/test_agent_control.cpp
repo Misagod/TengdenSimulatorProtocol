@@ -122,6 +122,32 @@ private slots:
         QVERIFY(result->accepted);
     }
 
+    void heartbeatCachesSoftwareSnapshotAndNewSessionClearsIt()
+    {
+        AgentRegistry registry;
+        const auto session = registerAgent(registry, 3001, "peer-1");
+        auto heartbeat = makeMessage(
+            QStringLiteral("heartbeat"),
+            QJsonObject{{"sequence", 1},
+                        {"software",
+                         QJsonArray{QJsonObject{{"trainId", 123},
+                                                {"hostId", 9999},
+                                                {"softwareId", 4001},
+                                                {"state", "running"}}}}});
+        heartbeat.sessionId = session;
+        QString error;
+        QVERIFY2(registry.handle("peer-1", heartbeat, nullptr, &error),
+                 qPrintable(error));
+        const auto cached = registry.softwareStatuses();
+        QCOMPARE(cached.size(), 1);
+        QCOMPARE(cached.value("3001:4001").value("hostId").toInt(), 3001);
+        QCOMPARE(cached.value("3001:4001").value("state").toString(),
+                 QStringLiteral("running"));
+
+        QVERIFY(!registerAgent(registry, 3001, "peer-2").isEmpty());
+        QVERIFY(registry.softwareStatuses().isEmpty());
+    }
+
     void coordinatorCancelsAcceptedHostsAfterPartialRejection()
     {
         AgentRegistry registry;

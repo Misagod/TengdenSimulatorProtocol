@@ -60,6 +60,12 @@ bool AgentRegistry::handle(const QString& peer,
         session.hostname = message.body.value("hostname").toString();
         session.capabilities = capabilities;
         session.lastSeenUtc = now;
+        const auto statusPrefix = QStringLiteral("%1:").arg(hostId);
+        for (auto iterator = m_statuses.begin(); iterator != m_statuses.end();)
+            if (iterator.key().startsWith(statusPrefix))
+                iterator = m_statuses.erase(iterator);
+            else
+                ++iterator;
         m_agents.insert(hostId, session);
         if (response)
         {
@@ -101,11 +107,30 @@ bool AgentRegistry::handle(const QString& peer,
     session->lastSeenUtc = now;
     if (message.type == QStringLiteral("software.status"))
     {
+        auto status = message.body;
+        status.insert("hostId", double(session->hostId));
         const auto softwareId
-            = qint64(message.body.value("softwareId").toDouble());
+            = qint64(status.value("softwareId").toDouble());
         const auto key
             = QStringLiteral("%1:%2").arg(session->hostId).arg(softwareId);
-        m_statuses.insert(key, message.body);
+        m_statuses.insert(key, status);
+    }
+    else if (message.type == QStringLiteral("heartbeat"))
+    {
+        // A heartbeat snapshot restores state after a short reconnect.
+        for (const auto& value : message.body.value("software").toArray())
+        {
+            auto status = value.toObject();
+            const auto softwareId
+                = qint64(status.value("softwareId").toDouble(-1));
+            if (softwareId < 0)
+                continue;
+            status.insert("hostId", double(session->hostId));
+            const auto key = QStringLiteral("%1:%2")
+                                 .arg(session->hostId)
+                                 .arg(softwareId);
+            m_statuses.insert(key, status);
+        }
     }
     return true;
 }

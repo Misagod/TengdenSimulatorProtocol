@@ -48,11 +48,27 @@ The rule boundary must contain exactly these labeled channels:
 
 - One `builtin.udp` channel with `{ "role": "tengden-simulator" }`.
 - One `builtin.tcp` server channel with `{ "role": "launch-agent" }`.
+- One `builtin.tcp` client channel with
+  `{ "role": "training-center-status" }`.
 
 Configure the TCP server to listen on the address and port used by the Agents.
 Allow that inbound TCP port through the Windows firewall on the DataRelay
 host. The v1 protocol uses plaintext TCP and is intended only for an isolated,
 trusted training network.
+
+Configure the status client channel with the training control center TCP
+server address and port. After a training is committed, each software whose
+publication entry has `reportFlag="1"` is considered online only while its
+Agent reports `running`. The plugin sends one compact JSON object per online
+software immediately and then every three seconds, terminated by `\n`:
+
+```json
+{"trainId":123,"planeId":1001,"seatId":2001,"softId":4001}
+```
+
+Status-channel disconnections do not fail a publication. Messages are neither
+queued nor replayed while disconnected; current online software is reported
+again on subsequent intervals after the DataRelay client channel reconnects.
 
 The plugin accepts canonical topics `/trainControl`, `/sendWeather`,
 `/sendEMI`, `/showTagControl`, `/sendVirtualTroops`, `/sendTime`, and
@@ -118,7 +134,7 @@ ctest --preset windows-msvc-debug
 cmake --install build/windows-msvc-release --prefix "$PWD/package"
 ```
 
-The plugin and Agent version is `0.3.0`. An accepted training `state=5`
+The plugin and Agent version is `0.4.0`. An accepted training `state=5`
 request cancels every launch command recorded for the active training and only
 completes after all online Agents acknowledge that their managed processes
 have stopped. Software restart commands remain reserved for a later extension

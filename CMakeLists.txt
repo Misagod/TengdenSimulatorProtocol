@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    project(DataRelayTengdenSimulatorProtocol VERSION 0.3.0 LANGUAGES CXX)
+    project(DataRelayTengdenSimulatorProtocol VERSION 0.4.0 LANGUAGES CXX)
 endif()
 
 set(CMAKE_CXX_STANDARD 17)
@@ -82,6 +82,8 @@ add_library(tengden_simulator_protocol_core STATIC
     scenario/scenario_resolver.cpp
     training/training_session.hpp
     training/training_session.cpp
+    training/software_status_reporter.hpp
+    training/software_status_reporter.cpp
     agent_control/agent_registry.hpp
     agent_control/agent_registry.cpp
     agent_control/launch_plan.hpp
@@ -222,6 +224,8 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             tests/test_scenario_parser.cpp)
         tengden_add_test(tengden_training_session_tests
             tests/test_training_session.cpp)
+        tengden_add_test(tengden_software_status_reporter_tests
+            tests/test_software_status_reporter.cpp)
         tengden_add_test(tengden_protocol_tests
             tests/test_protocol.cpp)
         tengden_add_test(tengden_agent_protocol_tests

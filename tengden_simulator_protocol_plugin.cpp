@@ -29,7 +29,7 @@ public:
     {
         return {QStringLiteral("builtin.tengden-simulator"),
                 tr("Tengden Simulator Protocol"),
-                QStringLiteral("0.3.0"),
+                QStringLiteral("0.4.0"),
                 tr("Bridge training-control HTTP requests to the Tengden "
                    "simulator multicast protocol")};
     }

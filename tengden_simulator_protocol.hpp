@@ -11,6 +11,7 @@
 #include <optional>
 #include <scenario/scenario_resolver.hpp>
 #include <training/training_session.hpp>
+#include <training/software_status_reporter.hpp>
 
 namespace TengdenSimulator {
 
@@ -41,6 +42,7 @@ private:
         bool canRespond = false;
         EncodeResult encoded;
         ActiveTraining active;
+        LaunchPlan launchPlan;
     };
 
     struct PendingStop
@@ -72,6 +74,7 @@ private:
     DataRelay::ProtocolOutput agentOutput(
         const QString& peer,
         const AgentProtocol::Message& message) const;
+    DataRelay::ProtocolOutput statusOutput(const QByteArray& payload) const;
 
     PluginConfig m_config;
     RequestParser m_parser;
@@ -81,11 +84,13 @@ private:
     AgentRegistry m_agents;
     LaunchCoordinator m_launchCoordinator;
     StopCoordinator m_stopCoordinator;
+    SoftwareStatusReporter m_statusReporter;
     std::optional<PendingPublish> m_pendingPublish;
     std::optional<PendingStop> m_pendingStop;
     QList<ActiveAgentLaunch> m_activeAgentLaunches;
     QString m_udpTargetId;
     QString m_agentTargetId;
+    QString m_statusTargetId;
     QHash<QString, AgentProtocol::FrameDecoder> m_agentDecoders;
 };
 

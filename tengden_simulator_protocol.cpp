@@ -1,4 +1,5 @@
 #include <QDateTime>
+#include <QJsonArray>
 #include <QUuid>
 #include <agent_control/launch_plan.hpp>
 #include <agent_protocol/message_codec.hpp>
@@ -26,6 +27,7 @@ TengdenSimulatorProtocol::~TengdenSimulatorProtocol()
     m_resolver.cancel();
     m_launchCoordinator.reset();
     m_stopCoordinator.reset();
+    m_statusReporter.stop();
 }
 
 bool TengdenSimulatorProtocol::configure(const QJsonObject& config,
@@ -50,6 +52,7 @@ bool TengdenSimulatorProtocol::activate(
 {
     QList<DataRelay::ChannelDescriptor> targets;
     QList<DataRelay::ChannelDescriptor> agents;
+    QList<DataRelay::ChannelDescriptor> statusTargets;
     for (const auto& channel : context.availableChannels)
         if (channel.pluginId == QStringLiteral("builtin.udp")
             && channel.labels.value("role").toString()
@@ -59,18 +62,25 @@ bool TengdenSimulatorProtocol::activate(
                  && channel.labels.value("role").toString()
                         == QStringLiteral("launch-agent"))
             agents.append(channel);
-    if (targets.size() != 1 || agents.size() != 1)
+        else if (channel.pluginId == QStringLiteral("builtin.tcp")
+                 && channel.labels.value("role").toString()
+                        == QStringLiteral("training-center-status"))
+            statusTargets.append(channel);
+    if (targets.size() != 1 || agents.size() != 1
+        || statusTargets.size() != 1)
     {
         if (error)
             *error = QStringLiteral(
                          "Tengden Simulator Protocol requires exactly one UDP "
                          "role=tengden-simulator channel and one TCP "
-                         "role=launch-agent channel in rule %1")
+                         "role=launch-agent channel and one TCP client "
+                         "role=training-center-status channel in rule %1")
                          .arg(context.ruleId);
         return false;
     }
     m_udpTargetId = targets.constFirst().instanceId;
     m_agentTargetId = agents.constFirst().instanceId;
+    m_statusTargetId = statusTargets.constFirst().instanceId;
     return true;
 }
 
@@ -199,6 +209,7 @@ void TengdenSimulatorProtocol::finishPublish(ScenarioResolveResult result)
     active.airplane = result.scenario->selectedAirplane;
     m_pendingPublish->encoded = std::move(encoded);
     m_pendingPublish->active = std::move(active);
+    m_pendingPublish->launchPlan = plan;
     if (!m_launchCoordinator.start(
             plan,
             m_agents,
@@ -257,6 +268,15 @@ void TengdenSimulatorProtocol::finishAgentLaunch(
     }
     m_activeAgentLaunches = std::move(result.launches);
 
+    // Online status reporting begins only after the training is committed.
+    m_statusReporter.start(
+        pending.launchPlan,
+        m_agents.softwareStatuses(),
+        [this](qint64 hostId) { return m_agents.online(hostId) != nullptr; },
+        [this](const QByteArray& payload) {
+            emit outboundReady({statusOutput(payload)});
+        });
+
     const auto outputs = encodedOutputs(pending.message,
                                         pending.completionHandle,
                                         pending.canRespond,
@@ -298,6 +318,7 @@ void TengdenSimulatorProtocol::finishAgentStop(StopCoordinationResult result)
         return;
     }
     m_activeAgentLaunches.clear();
+    m_statusReporter.stop();
     const auto outputs = encodedOutputs(pending.message,
                                         pending.completionHandle,
                                         pending.canRespond,
@@ -323,6 +344,20 @@ DataRelay::ProtocolOutput TengdenSimulatorProtocol::agentOutput(
     DataRelay::ProtocolOutput output;
     output.message = std::move(envelope);
     output.targetChannelId = m_agentTargetId;
+    return output;
+}
+
+DataRelay::ProtocolOutput TengdenSimulatorProtocol::statusOutput(
+    const QByteArray& payload) const
+{
+    DataRelay::MessageEnvelope envelope;
+    envelope.kind = DataRelay::MessageKind::Event;
+    envelope.payload = payload;
+    envelope.messageId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    envelope.timestampUtc = QDateTime::currentDateTimeUtc();
+    DataRelay::ProtocolOutput output;
+    output.message = std::move(envelope);
+    output.targetChannelId = m_statusTargetId;
     return output;
 }
 
@@ -372,6 +407,23 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::processAgentBytes(
         }
         if (!response.type.isEmpty())
             outputs.append(agentOutput(peer, response));
+        const auto* session = m_agents.byPeer(peer);
+        if (agentMessage.type == QStringLiteral("hello") && session)
+            m_statusReporter.clearHost(session->hostId);
+        else if (agentMessage.type == QStringLiteral("software.status")
+                 && session)
+        {
+            auto status = agentMessage.body;
+            status.insert("hostId", double(session->hostId));
+            m_statusReporter.update(status);
+        }
+        else if (agentMessage.type == QStringLiteral("heartbeat") && session)
+            for (const auto& value : agentMessage.body.value("software").toArray())
+            {
+                auto status = value.toObject();
+                status.insert("hostId", double(session->hostId));
+                m_statusReporter.update(status);
+            }
         if (agentMessage.type == QStringLiteral("software.status"))
             DR_LOG_INFO("plugin.tengden-simulator", "agent_software_status")
                 << "Launch Agent software status"
