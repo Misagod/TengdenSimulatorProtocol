@@ -2,6 +2,7 @@
 #include <agent_control/agent_registry.hpp>
 #include <agent_control/launch_coordinator.hpp>
 #include <agent_control/launch_plan.hpp>
+#include <agent_control/stop_coordinator.hpp>
 #include <agent_protocol/message_codec.hpp>
 #include <algorithm>
 #include <optional>
@@ -183,6 +184,44 @@ private slots:
         QCOMPARE(sent.last().second.type, QStringLiteral("launch.cancel"));
         QCOMPARE(sent.last().second.body.value("launchCommandId").toString(),
                  firstMessageId);
+    }
+
+    void stopCoordinatorWaitsForEveryAgent()
+    {
+        AgentRegistry registry;
+        const auto session1 = registerAgent(registry, 3001, "peer-1");
+        const auto session2 = registerAgent(registry, 3002, "peer-2");
+        StopCoordinator coordinator;
+        coordinator.configure(500, 20);
+        QList<QPair<QString, Message>> sent;
+        std::optional<StopCoordinationResult> result;
+        QString error;
+        QVERIFY2(coordinator.start(
+                     123,
+                     {{3001, "launch-1"}, {3002, "launch-2"}},
+                     registry,
+                     [&](const QString& peer, const Message& message) {
+                         sent.append({peer, message});
+                     },
+                     [&](StopCoordinationResult value) { result = value; },
+                     &error),
+                 qPrintable(error));
+        QCOMPARE(sent.size(), 2);
+        for (const auto& item : std::as_const(sent))
+        {
+            Message ack = makeMessage(
+                QStringLiteral("launch.cancel.ack"),
+                QJsonObject{{"hostId", item.second.body.value("hostId")},
+                            {"launchCommandId",
+                             item.second.body.value("launchCommandId")},
+                            {"accepted", true}});
+            ack.sessionId = item.first == QStringLiteral("peer-1") ? session1
+                                                                    : session2;
+            ack.correlationId = item.second.messageId;
+            QVERIFY(coordinator.handle(ack));
+        }
+        QVERIFY(result.has_value());
+        QVERIFY(result->accepted);
     }
 
 private:

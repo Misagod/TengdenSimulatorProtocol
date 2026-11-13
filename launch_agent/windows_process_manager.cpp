@@ -216,20 +216,53 @@ void WindowsProcessManager::launch(const QString& commandId,
         m_pollTimer.start();
 }
 
-void WindowsProcessManager::cancel(const QString& commandId)
+bool WindowsProcessManager::cancel(const QString& commandId, QString* error)
 {
     const auto reserved = m_reserved.take(commandId);
     for (const auto& value : reserved)
         m_activePaths.remove(
             normalized(value.toObject().value("path").toString()));
-    for (auto& process : m_processes)
-        if (process.commandId == commandId)
+    bool success = true;
+    for (auto iterator = m_processes.begin(); iterator != m_processes.end();)
+        if (iterator->commandId == commandId)
         {
-            report(process, QStringLiteral("stopping"));
+            report(*iterator, QStringLiteral("stopping"));
 #ifdef Q_OS_WIN
-            TerminateProcess(process.handle, 1);
+            DWORD code = STILL_ACTIVE;
+            GetExitCodeProcess(iterator->handle, &code);
+            if (code == STILL_ACTIVE && !TerminateProcess(iterator->handle, 1))
+            {
+                GetExitCodeProcess(iterator->handle, &code);
+                if (code == STILL_ACTIVE)
+                {
+                    success = false;
+                    ++iterator;
+                    continue;
+                }
+            }
+            if (WaitForSingleObject(iterator->handle, 3000) != WAIT_OBJECT_0)
+            {
+                success = false;
+                ++iterator;
+                continue;
+            }
+            GetExitCodeProcess(iterator->handle, &code);
+            report(*iterator, QStringLiteral("stopped"), {}, quint32(code));
+            CloseHandle(iterator->handle);
+            m_activePaths.remove(iterator->path);
+            iterator = m_processes.erase(iterator);
+#else
+            ++iterator;
 #endif
         }
+        else
+            ++iterator;
+    if (m_processes.isEmpty())
+        m_pollTimer.stop();
+    if (!success && error)
+        *error = QStringLiteral(
+            "One or more managed processes could not be terminated");
+    return success;
 }
 
 bool WindowsProcessManager::busy() const

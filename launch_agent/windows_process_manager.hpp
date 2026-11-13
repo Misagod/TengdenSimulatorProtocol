@@ -25,7 +25,7 @@ public:
                  const QJsonArray& tasks,
                  QString* error);
     void launch(const QString& commandId, qint64 trainId, qint64 hostId);
-    void cancel(const QString& commandId);
+    bool cancel(const QString& commandId, QString* error = nullptr);
     bool busy() const;
 
 signals:

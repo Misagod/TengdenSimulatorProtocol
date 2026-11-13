@@ -16,7 +16,8 @@ TengdenSimulatorProtocol::TengdenSimulatorProtocol(DataRelay::LoggerPtr logger,
                                                    QObject* parent)
     : IForwardProtocol(std::move(logger), parent),
       m_resolver(),
-      m_launchCoordinator()
+      m_launchCoordinator(),
+      m_stopCoordinator()
 {
 }
 
@@ -24,6 +25,7 @@ TengdenSimulatorProtocol::~TengdenSimulatorProtocol()
 {
     m_resolver.cancel();
     m_launchCoordinator.reset();
+    m_stopCoordinator.reset();
 }
 
 bool TengdenSimulatorProtocol::configure(const QJsonObject& config,
@@ -37,6 +39,8 @@ bool TengdenSimulatorProtocol::configure(const QJsonObject& config,
     m_launchCoordinator.configure(m_config.agentAckTimeoutMs,
                                   m_config.agentRetryDelayMs,
                                   m_config.maxAgentFrameBytes);
+    m_stopCoordinator.configure(m_config.agentAckTimeoutMs,
+                                m_config.agentRetryDelayMs);
     return true;
 }
 
@@ -246,7 +250,46 @@ void TengdenSimulatorProtocol::finishAgentLaunch(
                                                 stateError)});
         return;
     }
+    m_activeAgentLaunches = std::move(result.launches);
 
+    const auto outputs = encodedOutputs(pending.message,
+                                        pending.completionHandle,
+                                        pending.canRespond,
+                                        pending.targetChannelId,
+                                        pending.encoded,
+                                        200,
+                                        QStringLiteral("Accepted"));
+    if (!outputs.isEmpty())
+        emit outboundReady(outputs);
+}
+
+void TengdenSimulatorProtocol::finishAgentStop(StopCoordinationResult result)
+{
+    if (!m_pendingStop)
+        return;
+    auto pending = std::move(*m_pendingStop);
+    m_pendingStop.reset();
+    if (!result.accepted)
+    {
+        if (pending.canRespond)
+            emit outboundReady({controlResponse(pending.message,
+                                                pending.completionHandle,
+                                                result.status,
+                                                result.message)});
+        return;
+    }
+
+    QString stateError;
+    if (!m_training.completeEnd(pending.request.trainId, &stateError))
+    {
+        if (pending.canRespond)
+            emit outboundReady({controlResponse(pending.message,
+                                                pending.completionHandle,
+                                                409,
+                                                stateError)});
+        return;
+    }
+    m_activeAgentLaunches.clear();
     const auto outputs = encodedOutputs(pending.message,
                                         pending.completionHandle,
                                         pending.canRespond,
@@ -335,6 +378,7 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::processAgentBytes(
                        "state",
                        agentMessage.body.value("state").toString());
         m_launchCoordinator.handle(agentMessage);
+        m_stopCoordinator.handle(agentMessage);
     }
     if (!outputs.isEmpty())
         emit outboundReady(outputs);
@@ -370,6 +414,16 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
     }
 
     const auto* train = std::get_if<TrainControlRequest>(&request);
+    if (m_pendingStop)
+    {
+        if (!canRespond)
+            return {};
+        return {controlResponse(message,
+                                context.requestHandle,
+                                409,
+                                QStringLiteral(
+                                    "Training software shutdown is in progress"))};
+    }
     if (train && train->state == 1)
     {
         QString detail;
@@ -476,7 +530,35 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
                 "Configured UDP target is not allowed by this route"))};
     }
     if (train && train->state == 5)
-        m_training.completeEnd(train->trainId, nullptr);
+    {
+        m_pendingStop = PendingStop{*train,
+                                    message,
+                                    context.requestHandle,
+                                    target,
+                                    canRespond,
+                                    std::move(encoded)};
+        QString detail;
+        if (!m_stopCoordinator.start(
+                train->trainId,
+                m_activeAgentLaunches,
+                m_agents,
+                [this](const QString& peer,
+                       const AgentProtocol::Message& agentMessage) {
+                    emit outboundReady({agentOutput(peer, agentMessage)});
+                },
+                [this](StopCoordinationResult stopResult) {
+                    finishAgentStop(std::move(stopResult));
+                },
+                &detail))
+        {
+            m_pendingStop.reset();
+            if (!canRespond)
+                return {};
+            return {
+                controlResponse(message, context.requestHandle, 503, detail)};
+        }
+        return {};
+    }
     return encodedOutputs(message,
                           context.requestHandle,
                           canRespond,

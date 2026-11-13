@@ -28,6 +28,7 @@ private:
 
     qint64 m_hostId;
     qint64 m_activeTrainId = 0;
+    QString m_activeCommandId;
     WindowsProcessManager m_processes;
     QHash<QString, AgentProtocol::Message> m_cachedResponses;
     QHash<qint64, QJsonObject> m_statuses;

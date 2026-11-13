@@ -88,6 +88,8 @@ add_library(tengden_simulator_protocol_core STATIC
     agent_control/launch_plan.cpp
     agent_control/launch_coordinator.hpp
     agent_control/launch_coordinator.cpp
+    agent_control/stop_coordinator.hpp
+    agent_control/stop_coordinator.cpp
     core/control_request.hpp
     core/request_parser.hpp
     core/request_parser.cpp

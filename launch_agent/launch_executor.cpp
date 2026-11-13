@@ -101,6 +101,7 @@ AgentProtocol::Message LaunchExecutor::launch(
                                  .arg(request.messageId)
                                  .arg(tasks.size());
         m_activeTrainId = trainId;
+        m_activeCommandId = request.messageId;
         QTimer::singleShot(
             0,
             this,
@@ -136,18 +137,39 @@ AgentProtocol::Message LaunchExecutor::cancel(
     const AgentProtocol::Message& request)
 {
     const auto commandId = request.body.value("launchCommandId").toString();
+    const auto trainId = qint64(request.body.value("trainId").toDouble(-1));
+    const auto hostId = qint64(request.body.value("hostId").toDouble(-1));
     qInfo().noquote()
         << QStringLiteral(
                "Launch cancellation received: hostId=%1 commandId=%2")
                .arg(m_hostId)
                .arg(commandId);
-    m_processes.cancel(commandId);
-    m_activeTrainId = 0;
+    QString detail;
+    bool accepted
+        = !commandId.isEmpty() && trainId >= 0 && hostId == m_hostId;
+    if (!accepted)
+        detail = QStringLiteral("Invalid or wrong-host launch cancellation");
+    if (accepted && commandId == m_activeCommandId
+        && trainId != m_activeTrainId)
+    {
+        accepted = false;
+        detail = QStringLiteral(
+            "Cancellation trainId does not match the active training");
+    }
+    if (accepted)
+        accepted = m_processes.cancel(commandId, &detail);
+    if (accepted && commandId == m_activeCommandId
+        && trainId == m_activeTrainId)
+    {
+        m_activeTrainId = 0;
+        m_activeCommandId.clear();
+    }
     auto response = AgentProtocol::makeMessage(
         QStringLiteral("launch.cancel.ack"),
         QJsonObject{{"hostId", double(m_hostId)},
                     {"launchCommandId", commandId},
-                    {"accepted", !commandId.isEmpty()}});
+                    {"accepted", accepted},
+                    {"message", detail}});
     response.correlationId = request.messageId;
     response.sessionId = request.sessionId;
     return response;

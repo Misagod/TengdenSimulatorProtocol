@@ -10,11 +10,18 @@
 
 namespace TengdenSimulator {
 
+struct ActiveAgentLaunch
+{
+    qint64 hostId = 0;
+    QString launchCommandId;
+};
+
 struct LaunchCoordinationResult
 {
     bool accepted = false;
     int status = 500;
     QString message;
+    QList<ActiveAgentLaunch> launches;
 };
 
 class LaunchCoordinator final : public QObject

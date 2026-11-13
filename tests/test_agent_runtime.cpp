@@ -51,6 +51,27 @@ private slots:
         CloseHandle(process);
     }
 
+    void cancellationWaitsForProcessExit()
+    {
+        const auto helper = QCoreApplication::applicationDirPath()
+                            + QStringLiteral("/tengden_process_helper.exe");
+        const QJsonArray tasks{QJsonObject{{"softwareId", 4002},
+                                           {"path", helper},
+                                           {"arguments", ""}}};
+        WindowsProcessManager manager;
+        QSignalSpy statuses(&manager,
+                            &WindowsProcessManager::statusChanged);
+        QString error;
+        QVERIFY2(manager.reserve("cancel-command", tasks, &error),
+                 qPrintable(error));
+        manager.launch("cancel-command", 123, 3001);
+        QTRY_VERIFY_WITH_TIMEOUT(hasState(statuses, QStringLiteral("running")),
+                                 3000);
+        QVERIFY2(manager.cancel("cancel-command", &error), qPrintable(error));
+        QVERIFY(hasState(statuses, QStringLiteral("stopped")));
+        QVERIFY(!manager.busy());
+    }
+
     void clientHandshakesAndStartsHeartbeat()
     {
         QTcpServer server;

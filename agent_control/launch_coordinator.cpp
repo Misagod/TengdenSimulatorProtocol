@@ -136,7 +136,11 @@ bool LaunchCoordinator::handle(const AgentProtocol::Message& message)
     for (const auto& pending : std::as_const(m_pending))
         if (!pending.accepted)
             return true;
-    complete({true, 200, QStringLiteral("Accepted")});
+    LaunchCoordinationResult result{true, 200, QStringLiteral("Accepted")};
+    for (const auto& pending : std::as_const(m_pending))
+        result.launches.append(
+            {pending.hostId, pending.request.messageId});
+    complete(std::move(result));
     return true;
 }
 

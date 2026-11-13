@@ -207,7 +207,7 @@ private slots:
         QCOMPARE(outputs.constFirst()
                      .message.metadata.value("control.status")
                      .toInt(),
-                 501);
+                 503);
 
         const auto afterFailure = protocol.process(
             httpRequest("/showTagControl",

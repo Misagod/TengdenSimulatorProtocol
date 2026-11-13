@@ -118,6 +118,8 @@ ctest --preset windows-msvc-debug
 cmake --install build/windows-msvc-release --prefix "$PWD/package"
 ```
 
-The plugin and Agent version is `0.3.0`. Software restart commands and
-automatic Agent shutdown on training `state=5` are intentionally reserved for
-a later extension of the same connection protocol.
+The plugin and Agent version is `0.3.0`. An accepted training `state=5`
+request cancels every launch command recorded for the active training and only
+completes after all online Agents acknowledge that their managed processes
+have stopped. Software restart commands remain reserved for a later extension
+of the same connection protocol.

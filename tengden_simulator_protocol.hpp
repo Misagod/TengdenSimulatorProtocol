@@ -2,6 +2,7 @@
 
 #include <agent_control/agent_registry.hpp>
 #include <agent_control/launch_coordinator.hpp>
+#include <agent_control/stop_coordinator.hpp>
 #include <agent_protocol/frame_codec.hpp>
 #include <configuration/plugin_config.hpp>
 #include <core/multicast_encoder.hpp>
@@ -42,6 +43,17 @@ private:
         ActiveTraining active;
     };
 
+    struct PendingStop
+    {
+        TrainControlRequest request;
+        DataRelay::MessageEnvelope message;
+        DataRelay::RequestHandle completionHandle
+            = DataRelay::InvalidRequestHandle;
+        QString targetChannelId;
+        bool canRespond = false;
+        EncodeResult encoded;
+    };
+
     QString allowedUdpTarget(const DataRelay::RouteContext& context) const;
     QList<DataRelay::ProtocolOutput> encodedOutputs(
         const DataRelay::MessageEnvelope& message,
@@ -53,6 +65,7 @@ private:
         const QString& responseMessage) const;
     void finishPublish(ScenarioResolveResult result);
     void finishAgentLaunch(LaunchCoordinationResult result);
+    void finishAgentStop(StopCoordinationResult result);
     QList<DataRelay::ProtocolOutput> processAgentBytes(
         const DataRelay::MessageEnvelope& message,
         const DataRelay::RouteContext& context);
@@ -67,7 +80,10 @@ private:
     TrainingSession m_training;
     AgentRegistry m_agents;
     LaunchCoordinator m_launchCoordinator;
+    StopCoordinator m_stopCoordinator;
     std::optional<PendingPublish> m_pendingPublish;
+    std::optional<PendingStop> m_pendingStop;
+    QList<ActiveAgentLaunch> m_activeAgentLaunches;
     QString m_udpTargetId;
     QString m_agentTargetId;
     QHash<QString, AgentProtocol::FrameDecoder> m_agentDecoders;
