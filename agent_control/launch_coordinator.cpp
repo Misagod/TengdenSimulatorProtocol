@@ -86,6 +86,8 @@ bool LaunchCoordinator::start(const LaunchPlan& plan,
     }
     const auto expires
         = QDateTime::currentDateTimeUtc().addMSecs(m_acknowledgementTimeoutMs);
+
+    // Build one idempotent launch command per host before sending any command.
     for (auto iterator = plan.hosts.cbegin(); iterator != plan.hosts.cend();
          ++iterator)
     {
@@ -168,6 +170,7 @@ bool LaunchCoordinator::active() const
 
 void LaunchCoordinator::retry()
 {
+    // Reuse message IDs so an Agent can return its cached acknowledgement.
     for (const auto& pending : std::as_const(m_pending))
         if (!pending.accepted)
             m_send(pending.peer, pending.request);

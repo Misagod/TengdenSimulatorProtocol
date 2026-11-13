@@ -121,6 +121,8 @@ void TengdenSimulatorProtocol::finishPublish(ScenarioResolveResult result)
 {
     if (!m_pendingPublish)
         return;
+
+    // Scenario resolution is the first asynchronous publication stage.
     if (result.error)
     {
         auto pending = std::move(*m_pendingPublish);
@@ -187,6 +189,7 @@ void TengdenSimulatorProtocol::finishPublish(ScenarioResolveResult result)
         return;
     }
 
+    // Keep simulator output staged until every target Agent accepts its batch.
     const auto sourceScenario
         = m_pendingPublish->request.source.value("scenario").toObject();
     ActiveTraining active;
@@ -239,6 +242,8 @@ void TengdenSimulatorProtocol::finishAgentLaunch(
                                                 result.message)});
         return;
     }
+
+    // Publication becomes active only after all Agent acknowledgements arrive.
     QString stateError;
     if (!m_training.commitPublish(pending.active, &stateError))
     {
@@ -269,6 +274,8 @@ void TengdenSimulatorProtocol::finishAgentStop(StopCoordinationResult result)
         return;
     auto pending = std::move(*m_pendingStop);
     m_pendingStop.reset();
+
+    // A failed stop keeps the active training intact so state=5 can be retried.
     if (!result.accepted)
     {
         if (pending.canRespond)
@@ -279,6 +286,7 @@ void TengdenSimulatorProtocol::finishAgentStop(StopCoordinationResult result)
         return;
     }
 
+    // Clear the session only after every Agent confirms process termination.
     QString stateError;
     if (!m_training.completeEnd(pending.request.trainId, &stateError))
     {
@@ -426,6 +434,7 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
     }
     if (train && train->state == 1)
     {
+        // Reserve the session before starting asynchronous scenario resolution.
         QString detail;
         if (!m_training.beginPublish(train->trainId, &detail))
         {
@@ -531,6 +540,7 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
     }
     if (train && train->state == 5)
     {
+        // Hold the final response until all recorded launch commands are stopped.
         m_pendingStop = PendingStop{*train,
                                     message,
                                     context.requestHandle,

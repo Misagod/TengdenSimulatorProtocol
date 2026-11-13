@@ -74,6 +74,7 @@ AgentProtocol::Message LaunchExecutor::launch(
     if (accepted)
         accepted = m_processes.reserve(request.messageId, tasks, &detail);
 
+    // Acknowledgement means the complete batch is validated and reserved.
     QJsonArray results;
     for (const auto& value : tasks)
         results.append(QJsonObject{
@@ -102,6 +103,8 @@ AgentProtocol::Message LaunchExecutor::launch(
                                  .arg(tasks.size());
         m_activeTrainId = trainId;
         m_activeCommandId = request.messageId;
+
+        // Start only after the acknowledgement has been cached for safe retries.
         QTimer::singleShot(
             0,
             this,
@@ -158,6 +161,8 @@ AgentProtocol::Message LaunchExecutor::cancel(
     }
     if (accepted)
         accepted = m_processes.cancel(commandId, &detail);
+
+    // Do not release the training slot until its own processes have stopped.
     if (accepted && commandId == m_activeCommandId
         && trainId == m_activeTrainId)
     {

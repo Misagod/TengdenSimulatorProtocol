@@ -55,6 +55,8 @@ bool StopCoordinator::start(qint64 trainId,
 
     const auto expires
         = QDateTime::currentDateTimeUtc().addMSecs(m_acknowledgementTimeoutMs);
+
+    // Cancel the exact launch command previously accepted by each host.
     for (const auto& launch : launches)
     {
         const auto* session = registry.online(launch.hostId);
@@ -129,6 +131,7 @@ bool StopCoordinator::active() const
 
 void StopCoordinator::retry()
 {
+    // Retries preserve message IDs and therefore remain idempotent on the Agent.
     for (const auto& pending : std::as_const(m_pending))
         if (!pending.accepted)
             m_send(pending.peer, pending.request);

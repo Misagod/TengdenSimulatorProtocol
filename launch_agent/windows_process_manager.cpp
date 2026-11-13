@@ -168,6 +168,8 @@ void WindowsProcessManager::launch(const QString& commandId,
         startup.cb = sizeof(startup);
         PROCESS_INFORMATION info{};
         const auto directory = executable.absolutePath().toStdWString();
+
+        // Suspend first so the process cannot escape before joining the Job.
         const BOOL created = CreateProcessW(
             reinterpret_cast<LPCWSTR>(executable.absoluteFilePath().utf16()),
             mutableLine.data(),
@@ -246,6 +248,8 @@ bool WindowsProcessManager::cancel(const QString& commandId, QString* error)
                 ++iterator;
                 continue;
             }
+
+            // Report success only after Windows confirms the process has exited.
             GetExitCodeProcess(iterator->handle, &code);
             report(*iterator, QStringLiteral("stopped"), {}, quint32(code));
             CloseHandle(iterator->handle);
