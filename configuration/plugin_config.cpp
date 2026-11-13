@@ -13,8 +13,8 @@ bool boundedInteger(const QJsonObject& object,
                     QString* error)
 {
     const auto value = object.value(name);
-    const auto number = value.isUndefined() ? double(defaultValue)
-                                            : value.toDouble(-1);
+    const auto number
+        = value.isUndefined() ? double(defaultValue) : value.toDouble(-1);
     if ((!value.isUndefined() && !value.isDouble()) || !qIsFinite(number)
         || number != double(qint64(number)) || number < double(minimum)
         || number > double(maximum))
@@ -38,7 +38,8 @@ bool parsePluginConfig(const QJsonObject& object,
 {
     if (!config)
     {
-        if (error) *error = QStringLiteral("Internal configuration error");
+        if (error)
+            *error = QStringLiteral("Internal configuration error");
         return false;
     }
 
@@ -47,7 +48,8 @@ bool parsePluginConfig(const QJsonObject& object,
     if (!typeValue.isString() || !planeValue.isString())
     {
         if (error)
-            *error = QStringLiteral("typeCode and planeCode are required strings");
+            *error
+                = QStringLiteral("typeCode and planeCode are required strings");
         return false;
     }
 
@@ -62,6 +64,8 @@ bool parsePluginConfig(const QJsonObject& object,
     }
 
     qint64 timeout = 0, archiveBytes = 0, xmlBytes = 0;
+    qint64 ackTimeout = 0, retryDelay = 0, heartbeat = 0, offline = 0;
+    qint64 frameBytes = 0;
     if (!boundedInteger(object,
                         "downloadTimeoutMs",
                         10000,
@@ -82,6 +86,41 @@ bool parsePluginConfig(const QJsonObject& object,
                            1,
                            std::numeric_limits<int>::max(),
                            &xmlBytes,
+                           error)
+        || !boundedInteger(object,
+                           "agentAckTimeoutMs",
+                           3000,
+                           500,
+                           60000,
+                           &ackTimeout,
+                           error)
+        || !boundedInteger(object,
+                           "agentRetryDelayMs",
+                           1000,
+                           100,
+                           60000,
+                           &retryDelay,
+                           error)
+        || !boundedInteger(object,
+                           "agentHeartbeatIntervalMs",
+                           3000,
+                           500,
+                           60000,
+                           &heartbeat,
+                           error)
+        || !boundedInteger(object,
+                           "agentOfflineAfterMs",
+                           10000,
+                           1000,
+                           300000,
+                           &offline,
+                           error)
+        || !boundedInteger(object,
+                           "maxAgentFrameBytes",
+                           1024 * 1024,
+                           1024,
+                           16 * 1024 * 1024,
+                           &frameBytes,
                            error))
         return false;
     if (xmlBytes > archiveBytes)
@@ -91,10 +130,27 @@ bool parsePluginConfig(const QJsonObject& object,
                 "maxScenarioXmlBytes must not exceed maxScenarioArchiveBytes");
         return false;
     }
+    if (retryDelay >= ackTimeout || offline <= heartbeat)
+    {
+        if (error)
+            *error = retryDelay >= ackTimeout
+                         ? QStringLiteral(
+                               "agentRetryDelayMs must be less than "
+                               "agentAckTimeoutMs")
+                         : QStringLiteral(
+                               "agentOfflineAfterMs must exceed "
+                               "agentHeartbeatIntervalMs");
+        return false;
+    }
 
     parsed.downloadTimeoutMs = int(timeout);
     parsed.maxScenarioArchiveBytes = qsizetype(archiveBytes);
     parsed.maxScenarioXmlBytes = qsizetype(xmlBytes);
+    parsed.agentAckTimeoutMs = int(ackTimeout);
+    parsed.agentRetryDelayMs = int(retryDelay);
+    parsed.agentHeartbeatIntervalMs = int(heartbeat);
+    parsed.agentOfflineAfterMs = int(offline);
+    parsed.maxAgentFrameBytes = qsizetype(frameBytes);
     *config = parsed;
     return true;
 }

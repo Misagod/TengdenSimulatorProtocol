@@ -1,0 +1,7 @@
+{
+  "hostId": 3001,
+  "serverHost": "192.168.1.10",
+  "serverPort": 19001,
+  "connectTimeoutMs": 5000,
+  "maxFrameBytes": 1048576
+}

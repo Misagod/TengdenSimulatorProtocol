@@ -1,12 +1,15 @@
 #pragma once
 
+#include <agent_control/agent_registry.hpp>
+#include <agent_control/launch_coordinator.hpp>
+#include <agent_protocol/frame_codec.hpp>
+#include <configuration/plugin_config.hpp>
 #include <core/multicast_encoder.hpp>
 #include <core/request_parser.hpp>
-#include <configuration/plugin_config.hpp>
 #include <datarelay/plugin_api.hpp>
+#include <optional>
 #include <scenario/scenario_resolver.hpp>
 #include <training/training_session.hpp>
-#include <optional>
 
 namespace TengdenSimulator {
 
@@ -35,6 +38,8 @@ private:
             = DataRelay::InvalidRequestHandle;
         QString targetChannelId;
         bool canRespond = false;
+        EncodeResult encoded;
+        ActiveTraining active;
     };
 
     QString allowedUdpTarget(const DataRelay::RouteContext& context) const;
@@ -47,14 +52,25 @@ private:
         int responseStatus,
         const QString& responseMessage) const;
     void finishPublish(ScenarioResolveResult result);
+    void finishAgentLaunch(LaunchCoordinationResult result);
+    QList<DataRelay::ProtocolOutput> processAgentBytes(
+        const DataRelay::MessageEnvelope& message,
+        const DataRelay::RouteContext& context);
+    DataRelay::ProtocolOutput agentOutput(
+        const QString& peer,
+        const AgentProtocol::Message& message) const;
 
     PluginConfig m_config;
     RequestParser m_parser;
     MulticastEncoder m_encoder;
     ScenarioResolver m_resolver;
     TrainingSession m_training;
+    AgentRegistry m_agents;
+    LaunchCoordinator m_launchCoordinator;
     std::optional<PendingPublish> m_pendingPublish;
     QString m_udpTargetId;
+    QString m_agentTargetId;
+    QHash<QString, AgentProtocol::FrameDecoder> m_agentDecoders;
 };
 
 }  // namespace TengdenSimulator

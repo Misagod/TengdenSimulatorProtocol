@@ -1,18 +1,19 @@
-# Tengden Simulator Protocol Plugin
+# Tengden Simulator Protocol and Launch Agent
 
-Tengden Simulator Protocol is a standalone, one-way DataRelay protocol plugin.
-It accepts channel-independent training-control messages, validates their JSON
-payloads, and will translate them to the Tengden simulator multicast protocol.
+This repository builds the bidirectional DataRelay plugin
+`builtin.tengden-simulator` and the Windows console application
+`tengden_launch_agent.exe`. The plugin validates training-control requests,
+resolves the selected scenario aircraft, coordinates software startup on every
+participating host, and only then publishes the simulator multicast message.
 
-The downstream multicast wire format has not yet been supplied. The current
-version therefore returns HTTP 501 for every otherwise valid request and never
-emits placeholder datagrams. The only downstream protocol TODO is isolated in
+The Tengden multicast wire format has not yet been supplied. The current
+encoder therefore returns HTTP 501 before sending any Agent command or
+placeholder datagram. That remaining protocol work is isolated in
 `core/multicast_encoder.cpp`.
 
 ## Protocol configuration
 
-Each protocol instance controls one scenario aircraft. Configure its two
-hexadecimal identity fields and optional download limits:
+Each plugin instance controls one aircraft identity:
 
 ```json
 {
@@ -20,73 +21,93 @@ hexadecimal identity fields and optional download limits:
   "planeCode": "0X1",
   "downloadTimeoutMs": 10000,
   "maxScenarioArchiveBytes": 67108864,
-  "maxScenarioXmlBytes": 4194304
+  "maxScenarioXmlBytes": 4194304,
+  "agentAckTimeoutMs": 3000,
+  "agentRetryDelayMs": 1000,
+  "agentHeartbeatIntervalMs": 3000,
+  "agentOfflineAfterMs": 10000,
+  "maxAgentFrameBytes": 1048576
 }
 ```
 
-On a `state=1` training publication, `scenario.url` must be an absolute HTTP
-or HTTPS URL. The plugin downloads the ZIP package, locates the single
-`scenario.xml` at any directory depth, parses every `airplane`, and requires
-the configured `typeCode` and `planeCode` to identify exactly one aircraft.
-Codes are compared as hexadecimal numbers, so prefixes, case, and leading
-zeroes do not affect matching.
+For a `state=1` publication, `scenario.url` must be an absolute HTTP or HTTPS
+URL. The plugin downloads the ZIP, locates the unique `scenario.xml`, and
+requires exactly one scenario `<airplane>` and exactly one request `planes[]`
+entry to match the configured hexadecimal `typeCode + planeCode`. Prefixes,
+case, and leading zeroes do not affect matching.
 
-While publication is pending, other controls are rejected. Once publication
-is accepted by the downstream encoder, every subsequent control and guidance
-request must have the active `trainId`; an accepted `state=5` ends that
-training. Because multicast encoding is currently unavailable, a successfully
-resolved scenario still reaches the existing 501 response and is not committed
-as active training.
-
-## Supported topics
-
-- `/trainControl`
-- `/sendWeather`
-- `/sendEMI`
-- `/showTagControl`
-- `/sendVirtualTroops`
-- `/sendTime`
-- `/sendEmergency`
-
-Topics are matched exactly and are case-sensitive. Transport prefixes such as
-`POST /trainControl`, arbitrary path prefixes, and suffix matching are not
-supported. Unknown JSON fields are ignored, while documented required fields,
-types, conditional fields, ranges, point counts, and nested training
-configuration are validated.
-
-The protocol accepts `Request` and `Event` envelopes from any channel plugin.
-Requests receive a JSON Response or Error through their DataRelay completion
-handle. Events are processed without an upstream reply. Other message kinds
-and unrelated topics are ignored.
+Only the matched plane's `seats[].hosts[].soft[]` entries become launch tasks.
+Other planes and `engineSeat` are excluded. Tasks are grouped into one batch
+per host. Every host must have a live Agent session and every Agent must accept
+its full batch before simulator UDP output is released. Rejection or timeout
+cancels already accepted batches and rolls the publication back.
 
 ## DataRelay session setup
 
-Use any source channel on the left side of a one-way rule and a UDP multicast
-channel on the right side. The source channel or deployment adapter must put
-one of the canonical topics above in `MessageEnvelope.topic`. Give the UDP
-channel this label:
+The rule boundary must contain exactly these labeled channels:
+
+- One `builtin.udp` channel with `{ "role": "tengden-simulator" }`.
+- One `builtin.tcp` server channel with `{ "role": "launch-agent" }`.
+
+Configure the TCP server to listen on the address and port used by the Agents.
+Allow that inbound TCP port through the Windows firewall on the DataRelay
+host. The v1 protocol uses plaintext TCP and is intended only for an isolated,
+trusted training network.
+
+The plugin accepts canonical topics `/trainControl`, `/sendWeather`,
+`/sendEMI`, `/showTagControl`, `/sendVirtualTroops`, `/sendTime`, and
+`/sendEmergency`. Topics are exact and case-sensitive. Requests receive a JSON
+response through their DataRelay completion handle; Events are processed
+without an upstream response.
+
+## Launch Agent deployment
+
+Install the generated `bin/tengden_launch_agent.exe`, its deployed Qt runtime,
+and copy `share/tengden-simulator/launch-agent.example.json` to a writable
+configuration location. Set the numeric host ID to the corresponding
+`hosts[].id` in training publications:
 
 ```json
-{ "role": "tengden-simulator" }
+{
+  "hostId": 3001,
+  "serverHost": "192.168.1.10",
+  "serverPort": 19001,
+  "connectTimeoutMs": 5000,
+  "maxFrameBytes": 1048576
+}
 ```
 
-The UDP channel owns multicast address, port, interface, TTL, and loopback
-configuration. The protocol requires exactly one `builtin.udp` channel with
-that role in its rule boundary.
+Run the Agent in the logged-in training user's desktop session so that started
+software can display its UI:
 
-The current standalone HttpChannel produces topics such as
-`POST /trainControl`. A deployment adapter must normalize those topics to
-`/trainControl` before messages enter this protocol. This plugin intentionally
-does not contain HttpChannel-specific parsing.
+```powershell
+tengden_launch_agent.exe --config C:/ProgramData/Tengden/launch-agent.json
+```
 
-## Requirements
+Use Task Scheduler or the user's startup folder for automatic startup. Do not
+run it as a Windows service. Permit outbound TCP access to the configured
+server. After a disconnect or connection failure, the Agent retries every one
+second. It performs a versioned handshake and sends heartbeats every three
+seconds after the server accepts the session.
 
-- CMake 3.24 or newer
-- A C++17 compiler
-- Qt 6.9 with Core and Test (for tests)
-- DataRelaySdk 3.x, API version 4 and ABI version 7
+The Agent accepts Windows `.exe` paths only. It rejects invalid, duplicate, or
+already-running targets and conflicting training batches. Processes are
+created suspended, assigned to a Windows Job Object with
+`KILL_ON_JOB_CLOSE`, and then resumed. Closing or terminating the Agent also
+terminates every process it launched.
 
-## Configure, build, and test
+## TCP wire protocol
+
+Each message is framed as `TLA1`, followed by a four-byte big-endian JSON
+length and compact UTF-8 JSON. The default maximum JSON payload is 1 MiB.
+The shared `agent_protocol` library handles fragmented and coalesced TCP data.
+Commands carry UUID message IDs, session IDs, UTC expiry timestamps, and are
+idempotent for the Agent process lifetime.
+
+## Build and test
+
+Requirements are CMake 3.24+, a C++17 Windows x64 compiler, Qt 6.9 Core,
+Network and Test, and DataRelaySdk 3.x API 4 / ABI 7.
 
 ```powershell
 cmake --preset windows-msvc-debug `
@@ -94,7 +115,9 @@ cmake --preset windows-msvc-debug `
   -DCMAKE_PREFIX_PATH=D:/path/to/Qt/6.9.3/msvc2022_64
 cmake --build --preset windows-msvc-debug
 ctest --preset windows-msvc-debug
+cmake --install build/windows-msvc-release --prefix "$PWD/package"
 ```
 
-The plugin ID is `builtin.tengden-simulator`, its version is `0.2.0`,
-and it declares itself as a non-bidirectional protocol plugin.
+The plugin and Agent version is `0.3.0`. Software restart commands and
+automatic Agent shutdown on training `state=5` are intentionally reserved for
+a later extension of the same connection protocol.

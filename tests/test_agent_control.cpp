@@ -1,0 +1,211 @@
+#include <QtTest>
+#include <agent_control/agent_registry.hpp>
+#include <agent_control/launch_coordinator.hpp>
+#include <agent_control/launch_plan.hpp>
+#include <agent_protocol/message_codec.hpp>
+#include <algorithm>
+#include <optional>
+#include <tests/test_support.hpp>
+
+using namespace TengdenSimulator;
+using namespace TengdenSimulator::AgentProtocol;
+using namespace TestSupport;
+
+class AgentControlTest final : public QObject
+{
+    Q_OBJECT
+private slots:
+    void groupsMatchingPlaneByHost()
+    {
+        auto publish = validPublish();
+        auto planes = publish.value("planes").toArray();
+        auto other = planes.first().toObject();
+        other.insert("planeId", 1002);
+        other.insert("planeCode", "2");
+        planes.append(other);
+        publish.insert("planes", planes);
+        LaunchPlan plan;
+        QString error;
+        QVERIFY2(
+            buildLaunchPlan(publish, AircraftCode{0x7696, 1}, &plan, &error),
+            qPrintable(error));
+        QCOMPARE(plan.planeId, 1001);
+        QCOMPARE(plan.hosts.size(), 1);
+        QCOMPARE(plan.hosts.value(3001).tasks.size(), 1);
+        QCOMPARE(plan.hosts.value(3001).tasks.first().seatId, 2001);
+    }
+
+    void rejectsDuplicateSoftwareOnHost()
+    {
+        auto publish = validPublish();
+        auto planes = publish.value("planes").toArray();
+        auto plane = planes.first().toObject();
+        auto seats = plane.value("seats").toArray();
+        seats.append(seats.first());
+        plane.insert("seats", seats);
+        planes[0] = plane;
+        publish.insert("planes", planes);
+        LaunchPlan plan;
+        QString error;
+        QVERIFY(
+            !buildLaunchPlan(publish, AircraftCode{0x7696, 1}, &plan, &error));
+        QVERIFY(error.contains(QStringLiteral("Duplicate")));
+    }
+
+    void handshakeReplacesOldSessionAndChecksSequence()
+    {
+        AgentRegistry registry;
+        auto hello = makeMessage(
+            QStringLiteral("hello"),
+            QJsonObject{
+                {"hostId", 3001},
+                {"agentInstanceId", "one"},
+                {"agentVersion", "0.3.0"},
+                {"hostname", "host"},
+                {"capabilities",
+                 QJsonArray{"launch-batch-v1", "cancel-v1", "status-v1"}}});
+        Message ack;
+        QString error;
+        QVERIFY2(registry.handle("peer-1", hello, &ack, &error),
+                 qPrintable(error));
+        const auto oldSession = ack.sessionId;
+        hello.messageId = QStringLiteral("new-hello");
+        hello.body.insert("agentInstanceId", "two");
+        QVERIFY(registry.handle("peer-2", hello, &ack, &error));
+        QVERIFY(ack.sessionId != oldSession);
+        QVERIFY(!registry.byPeer("peer-1"));
+
+        auto heartbeat = makeMessage(QStringLiteral("heartbeat"),
+                                     QJsonObject{{"sequence", 1}});
+        heartbeat.sessionId = ack.sessionId;
+        QVERIFY(registry.handle("peer-2", heartbeat, nullptr, &error));
+        QVERIFY(!registry.handle("peer-2", heartbeat, nullptr, &error));
+    }
+
+    void coordinatorRetriesIdempotentlyAndCompletes()
+    {
+        AgentRegistry registry;
+        const auto session = registerAgent(registry, 3001, "peer-1");
+        LaunchPlan plan;
+        plan.trainId = 123;
+        plan.planeId = 1001;
+        plan.aircraft = {0x7696, 1};
+        plan.hosts.insert(
+            3001,
+            HostLaunchBatch{3001, {{2001, 4001, "soft", "x.exe", "", "0"}}});
+        LaunchCoordinator coordinator;
+        coordinator.configure(500, 20, 1024 * 1024);
+        QList<Message> sent;
+        std::optional<LaunchCoordinationResult> result;
+        QString error;
+        QVERIFY2(coordinator.start(
+                     plan,
+                     registry,
+                     [&](const QString&, const Message& message) {
+                         sent.append(message);
+                     },
+                     [&](LaunchCoordinationResult value) {
+                         result = value;
+                     },
+                     &error),
+                 qPrintable(error));
+        QTRY_VERIFY_WITH_TIMEOUT(sent.size() >= 2, 200);
+        QCOMPARE(sent.at(0).messageId, sent.at(1).messageId);
+        auto ack
+            = makeMessage(QStringLiteral("launch.ack"),
+                          QJsonObject{{"hostId", 3001}, {"accepted", true}});
+        ack.sessionId = session;
+        ack.correlationId = sent.first().messageId;
+        QVERIFY(coordinator.handle(ack));
+        QVERIFY(result.has_value());
+        QVERIFY(result->accepted);
+    }
+
+    void coordinatorCancelsAcceptedHostsAfterPartialRejection()
+    {
+        AgentRegistry registry;
+        const auto session1 = registerAgent(registry, 3001, "peer-1");
+        const auto session2 = registerAgent(registry, 3002, "peer-2");
+        LaunchPlan plan;
+        plan.trainId = 123;
+        plan.planeId = 1001;
+        plan.aircraft = {0x7696, 1};
+        plan.hosts.insert(
+            3001,
+            HostLaunchBatch{3001, {{1, 11, "a", "a.exe", "", "0"}}});
+        plan.hosts.insert(
+            3002,
+            HostLaunchBatch{3002, {{2, 22, "b", "b.exe", "", "0"}}});
+        LaunchCoordinator coordinator;
+        QList<QPair<QString, Message>> sent;
+        std::optional<LaunchCoordinationResult> result;
+        QString error;
+        QVERIFY(coordinator.start(
+            plan,
+            registry,
+            [&](const QString& peer, const Message& message) {
+                sent.append({peer, message});
+            },
+            [&](LaunchCoordinationResult value) {
+                result = value;
+            },
+            &error));
+        QCOMPARE(sent.size(), 2);
+        const auto first
+            = std::find_if(sent.cbegin(), sent.cend(), [](const auto& item) {
+                  return item.first == QStringLiteral("peer-1");
+              });
+        const auto second
+            = std::find_if(sent.cbegin(), sent.cend(), [](const auto& item) {
+                  return item.first == QStringLiteral("peer-2");
+              });
+        QVERIFY(first != sent.cend());
+        QVERIFY(second != sent.cend());
+        const auto firstMessageId = first->second.messageId;
+        const auto secondMessageId = second->second.messageId;
+        Message accepted
+            = makeMessage(QStringLiteral("launch.ack"),
+                          QJsonObject{{"hostId", 3001}, {"accepted", true}});
+        accepted.sessionId = session1;
+        accepted.correlationId = firstMessageId;
+        QVERIFY(coordinator.handle(accepted));
+        Message rejected = makeMessage(QStringLiteral("launch.ack"),
+                                       QJsonObject{{"hostId", 3002},
+                                                   {"accepted", false},
+                                                   {"message", "busy"}});
+        rejected.sessionId = session2;
+        rejected.correlationId = secondMessageId;
+        QVERIFY(coordinator.handle(rejected));
+        QVERIFY(result.has_value());
+        QCOMPARE(result->status, 409);
+        QCOMPARE(sent.size(), 3);
+        QCOMPARE(sent.last().first, QStringLiteral("peer-1"));
+        QCOMPARE(sent.last().second.type, QStringLiteral("launch.cancel"));
+        QCOMPARE(sent.last().second.body.value("launchCommandId").toString(),
+                 firstMessageId);
+    }
+
+private:
+    static QString registerAgent(AgentRegistry& registry,
+                                 qint64 hostId,
+                                 const QString& peer)
+    {
+        auto hello = makeMessage(
+            QStringLiteral("hello"),
+            QJsonObject{
+                {"hostId", double(hostId)},
+                {"agentInstanceId", peer},
+                {"agentVersion", "0.3.0"},
+                {"hostname", peer},
+                {"capabilities",
+                 QJsonArray{"launch-batch-v1", "cancel-v1", "status-v1"}}});
+        Message ack;
+        QString error;
+        if (!registry.handle(peer, hello, &ack, &error))
+            return {};
+        return ack.sessionId;
+    }
+};
+
+QTEST_GUILESS_MAIN(AgentControlTest)
+#include "test_agent_control.moc"

@@ -1,10 +1,11 @@
 #pragma once
 
+#include <zlib.h>
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <datarelay/types.hpp>
-#include <zlib.h>
 
 namespace TestSupport {
 
@@ -29,8 +30,7 @@ inline void append32(QByteArray* bytes, quint32 value)
     append16(bytes, quint16(value >> 16));
 }
 
-inline QByteArray storedZip(
-    const QList<QPair<QByteArray, QByteArray>>& entries)
+inline QByteArray storedZip(const QList<QPair<QByteArray, QByteArray>>& entries)
 {
     struct Central
     {
@@ -101,8 +101,8 @@ inline QByteArray storedZip(
 
 inline QByteArray scenarioXml(const QByteArray& airplanes)
 {
-    return QByteArray("<?xml version=\"1.0\"?><scenario><enitys>")
-           + airplanes + "</enitys></scenario>";
+    return QByteArray("<?xml version=\"1.0\"?><scenario><enitys>") + airplanes
+           + "</enitys></scenario>";
 }
 
 inline QByteArray airplaneXml(const QByteArray& type = "0X7696",
@@ -163,6 +163,8 @@ inline DataRelay::RouteContext routeContext(
     context.source = channel("source-1", sourcePluginId);
     context.allowedTargets.append(
         channel("udp-1", "builtin.udp", "tengden-simulator"));
+    context.allowedTargets.append(
+        channel("agent-1", "builtin.tcp", "launch-agent"));
     context.requestHandle = requestHandle;
     return context;
 }
@@ -175,6 +177,8 @@ inline DataRelay::ProtocolActivationContext activationContext()
     context.availableChannels.append(channel("http-1", "builtin.http"));
     context.availableChannels.append(
         channel("udp-1", "builtin.udp", "tengden-simulator"));
+    context.availableChannels.append(
+        channel("agent-1", "builtin.tcp", "launch-agent"));
     return context;
 }
 
@@ -253,7 +257,7 @@ inline QJsonObject validPublish()
                                  {"hosts", QJsonArray{host}},
                                  {"user", QJsonArray{}}};
     const QJsonObject plane{{"planeId", 1001},
-                            {"typeCode", "10"},
+                            {"typeCode", "7696"},
                             {"planeCode", "01"},
                             {"name", "Aircraft A"},
                             {"seats", QJsonArray{seat}}};

@@ -13,14 +13,17 @@ private slots:
     {
         PluginConfig config;
         QString error;
-        QVERIFY2(parsePluginConfig({{"typeCode", "00007696"},
-                                    {"planeCode", "0x0001"}},
-                                   &config,
-                                   &error),
+        QVERIFY2(parsePluginConfig(
+                     {{"typeCode", "00007696"}, {"planeCode", "0x0001"}},
+                     &config,
+                     &error),
                  qPrintable(error));
         QCOMPARE(config.aircraft.typeCode, quint32(0x7696));
         QCOMPARE(config.aircraft.planeCode, quint32(1));
         QCOMPARE(config.downloadTimeoutMs, 10000);
+        QCOMPARE(config.agentAckTimeoutMs, 3000);
+        QCOMPARE(config.agentRetryDelayMs, 1000);
+        QCOMPARE(config.maxAgentFrameBytes, qsizetype(1024 * 1024));
     }
 
     void rejectsInvalid_data()
@@ -35,6 +38,14 @@ private slots:
         limits.insert("maxScenarioXmlBytes", 2000000);
         limits.insert("maxScenarioArchiveBytes", 1000000);
         QTest::newRow("limits") << limits;
+        auto retry = validConfig();
+        retry.insert("agentAckTimeoutMs", 1000);
+        retry.insert("agentRetryDelayMs", 1000);
+        QTest::newRow("retry-after-timeout") << retry;
+        auto heartbeat = validConfig();
+        heartbeat.insert("agentHeartbeatIntervalMs", 3000);
+        heartbeat.insert("agentOfflineAfterMs", 3000);
+        QTest::newRow("offline-before-heartbeat") << heartbeat;
     }
 
     void rejectsInvalid()

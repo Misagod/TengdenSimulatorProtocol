@@ -1,5 +1,7 @@
 #include <QDateTime>
 #include <QUuid>
+#include <agent_control/launch_plan.hpp>
+#include <agent_protocol/message_codec.hpp>
 #include <core/response_factory.hpp>
 #include <tengden_simulator_protocol.hpp>
 
@@ -12,20 +14,29 @@ TengdenSimulatorProtocol::TengdenSimulatorProtocol(QObject* parent)
 
 TengdenSimulatorProtocol::TengdenSimulatorProtocol(DataRelay::LoggerPtr logger,
                                                    QObject* parent)
-    : IForwardProtocol(std::move(logger), parent), m_resolver(this)
+    : IForwardProtocol(std::move(logger), parent),
+      m_resolver(),
+      m_launchCoordinator()
 {
 }
 
 TengdenSimulatorProtocol::~TengdenSimulatorProtocol()
 {
     m_resolver.cancel();
+    m_launchCoordinator.reset();
 }
 
 bool TengdenSimulatorProtocol::configure(const QJsonObject& config,
                                          QString* error)
 {
-    if (!parsePluginConfig(config, &m_config, error)) return false;
+    if (!parsePluginConfig(config, &m_config, error))
+        return false;
     m_resolver.configure(m_config);
+    m_agents.configure(m_config.agentOfflineAfterMs,
+                       m_config.agentHeartbeatIntervalMs);
+    m_launchCoordinator.configure(m_config.agentAckTimeoutMs,
+                                  m_config.agentRetryDelayMs,
+                                  m_config.maxAgentFrameBytes);
     return true;
 }
 
@@ -34,21 +45,28 @@ bool TengdenSimulatorProtocol::activate(
     QString* error)
 {
     QList<DataRelay::ChannelDescriptor> targets;
+    QList<DataRelay::ChannelDescriptor> agents;
     for (const auto& channel : context.availableChannels)
         if (channel.pluginId == QStringLiteral("builtin.udp")
             && channel.labels.value("role").toString()
                    == QStringLiteral("tengden-simulator"))
             targets.append(channel);
-    if (targets.size() != 1)
+        else if (channel.pluginId == QStringLiteral("builtin.tcp")
+                 && channel.labels.value("role").toString()
+                        == QStringLiteral("launch-agent"))
+            agents.append(channel);
+    if (targets.size() != 1 || agents.size() != 1)
     {
         if (error)
             *error = QStringLiteral(
                          "Tengden Simulator Protocol requires exactly one UDP "
-                         "channel with role=tengden-simulator in rule %1")
+                         "role=tengden-simulator channel and one TCP "
+                         "role=launch-agent channel in rule %1")
                          .arg(context.ruleId);
         return false;
     }
     m_udpTargetId = targets.constFirst().instanceId;
+    m_agentTargetId = agents.constFirst().instanceId;
     return true;
 }
 
@@ -97,11 +115,12 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::encodedOutputs(
 
 void TengdenSimulatorProtocol::finishPublish(ScenarioResolveResult result)
 {
-    if (!m_pendingPublish) return;
-    auto pending = std::move(*m_pendingPublish);
-    m_pendingPublish.reset();
+    if (!m_pendingPublish)
+        return;
     if (result.error)
     {
+        auto pending = std::move(*m_pendingPublish);
+        m_pendingPublish.reset();
         m_training.rollbackPublish();
         DR_LOG_WARNING("plugin.tengden-simulator", "scenario_rejected")
             << "Rejected training scenario"
@@ -116,10 +135,29 @@ void TengdenSimulatorProtocol::finishPublish(ScenarioResolveResult result)
         return;
     }
 
-    ControlRequest request = pending.request;
+    LaunchPlan plan;
+    QString detail;
+    if (!buildLaunchPlan(m_pendingPublish->request.source,
+                         m_config.aircraft,
+                         &plan,
+                         &detail))
+    {
+        auto pending = std::move(*m_pendingPublish);
+        m_pendingPublish.reset();
+        m_training.rollbackPublish();
+        if (pending.canRespond)
+            emit outboundReady({controlResponse(pending.message,
+                                                pending.completionHandle,
+                                                422,
+                                                detail)});
+        return;
+    }
+    ControlRequest request = m_pendingPublish->request;
     EncodeResult encoded;
     if (!m_encoder.encode(request, &encoded))
     {
+        auto pending = std::move(*m_pendingPublish);
+        m_pendingPublish.reset();
         m_training.rollbackPublish();
         if (pending.canRespond)
             emit outboundReady({controlResponse(
@@ -127,19 +165,78 @@ void TengdenSimulatorProtocol::finishPublish(ScenarioResolveResult result)
                 pending.completionHandle,
                 501,
                 encoded.error.isEmpty()
-                    ? QStringLiteral("Tengden multicast protocol is not implemented")
+                    ? QStringLiteral(
+                          "Tengden multicast protocol is not implemented")
                     : encoded.error)});
         return;
     }
+    if (!m_launchCoordinator.hostsOnline(plan, m_agents, &detail))
+    {
+        auto pending = std::move(*m_pendingPublish);
+        m_pendingPublish.reset();
+        m_training.rollbackPublish();
+        if (pending.canRespond)
+            emit outboundReady({controlResponse(pending.message,
+                                                pending.completionHandle,
+                                                503,
+                                                detail)});
+        return;
+    }
 
-    const auto sourceScenario = pending.request.source.value("scenario").toObject();
+    const auto sourceScenario
+        = m_pendingPublish->request.source.value("scenario").toObject();
     ActiveTraining active;
-    active.trainId = pending.request.trainId;
+    active.trainId = m_pendingPublish->request.trainId;
     active.scenarioId = qint64(sourceScenario.value("id").toDouble());
     active.scenarioUrl = result.scenario->url;
     active.airplane = result.scenario->selectedAirplane;
+    m_pendingPublish->encoded = std::move(encoded);
+    m_pendingPublish->active = std::move(active);
+    if (!m_launchCoordinator.start(
+            plan,
+            m_agents,
+            [this](const QString& peer,
+                   const AgentProtocol::Message& agentMessage) {
+                emit outboundReady({agentOutput(peer, agentMessage)});
+            },
+            [this](LaunchCoordinationResult launchResult) {
+                finishAgentLaunch(std::move(launchResult));
+            },
+            &detail))
+    {
+        auto pending = std::move(*m_pendingPublish);
+        m_pendingPublish.reset();
+        m_training.rollbackPublish();
+        if (pending.canRespond)
+            emit outboundReady({controlResponse(
+                pending.message,
+                pending.completionHandle,
+                detail.contains(QStringLiteral("maxAgentFrameBytes")) ? 422
+                                                                      : 503,
+                detail)});
+        return;
+    }
+}
+
+void TengdenSimulatorProtocol::finishAgentLaunch(
+    LaunchCoordinationResult result)
+{
+    if (!m_pendingPublish)
+        return;
+    auto pending = std::move(*m_pendingPublish);
+    m_pendingPublish.reset();
+    if (!result.accepted)
+    {
+        m_training.rollbackPublish();
+        if (pending.canRespond)
+            emit outboundReady({controlResponse(pending.message,
+                                                pending.completionHandle,
+                                                result.status,
+                                                result.message)});
+        return;
+    }
     QString stateError;
-    if (!m_training.commitPublish(active, &stateError))
+    if (!m_training.commitPublish(pending.active, &stateError))
     {
         m_training.rollbackPublish();
         if (pending.canRespond)
@@ -154,20 +251,108 @@ void TengdenSimulatorProtocol::finishPublish(ScenarioResolveResult result)
                                         pending.completionHandle,
                                         pending.canRespond,
                                         pending.targetChannelId,
-                                        encoded,
+                                        pending.encoded,
                                         200,
                                         QStringLiteral("Accepted"));
-    if (!outputs.isEmpty()) emit outboundReady(outputs);
+    if (!outputs.isEmpty())
+        emit outboundReady(outputs);
+}
+
+DataRelay::ProtocolOutput TengdenSimulatorProtocol::agentOutput(
+    const QString& peer,
+    const AgentProtocol::Message& message) const
+{
+    DataRelay::MessageEnvelope envelope;
+    envelope.kind = DataRelay::MessageKind::Event;
+    envelope.payload
+        = AgentProtocol::frame(AgentProtocol::encodeMessage(message));
+    envelope.messageId = message.messageId;
+    envelope.timestampUtc = QDateTime::currentDateTimeUtc();
+    envelope.metadata = {{"peer", peer}};
+    DataRelay::ProtocolOutput output;
+    output.message = std::move(envelope);
+    output.targetChannelId = m_agentTargetId;
+    return output;
+}
+
+QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::processAgentBytes(
+    const DataRelay::MessageEnvelope& message,
+    const DataRelay::RouteContext&)
+{
+    const auto peer = message.metadata.value("sourcePeer").toString();
+    if (peer.isEmpty())
+        return {};
+    auto iterator = m_agentDecoders.find(peer);
+    if (iterator == m_agentDecoders.end())
+        iterator = m_agentDecoders.insert(
+            peer,
+            AgentProtocol::FrameDecoder(m_config.maxAgentFrameBytes));
+    QString error;
+    const auto frames = iterator->append(message.payload, &error);
+    if (iterator->failed())
+    {
+        DR_LOG_WARNING("plugin.tengden-simulator", "agent_frame_rejected")
+            << "Rejected launch Agent frame" << DataRelay::field("peer", peer)
+            << DataRelay::field("reason", error);
+        iterator->reset();
+        m_agents.removePeer(peer);
+        return {};
+    }
+    QList<DataRelay::ProtocolOutput> outputs;
+    for (const auto& bytes : frames)
+    {
+        AgentProtocol::Message agentMessage;
+        if (!AgentProtocol::decodeMessage(bytes, &agentMessage, &error))
+        {
+            DR_LOG_WARNING("plugin.tengden-simulator", "agent_message_rejected")
+                << "Rejected launch Agent message"
+                << DataRelay::field("peer", peer)
+                << DataRelay::field("reason", error);
+            continue;
+        }
+        AgentProtocol::Message response;
+        if (!m_agents.handle(peer, agentMessage, &response, &error))
+        {
+            DR_LOG_WARNING("plugin.tengden-simulator", "agent_session_rejected")
+                << "Rejected launch Agent session message"
+                << DataRelay::field("peer", peer)
+                << DataRelay::field("reason", error);
+            continue;
+        }
+        if (!response.type.isEmpty())
+            outputs.append(agentOutput(peer, response));
+        if (agentMessage.type == QStringLiteral("software.status"))
+            DR_LOG_INFO("plugin.tengden-simulator", "agent_software_status")
+                << "Launch Agent software status"
+                << DataRelay::field("peer", peer)
+                << DataRelay::field(
+                       "host_id",
+                       agentMessage.body.value("hostId").toDouble())
+                << DataRelay::field(
+                       "software_id",
+                       agentMessage.body.value("softwareId").toDouble())
+                << DataRelay::field(
+                       "state",
+                       agentMessage.body.value("state").toString());
+        m_launchCoordinator.handle(agentMessage);
+    }
+    if (!outputs.isEmpty())
+        emit outboundReady(outputs);
+    return {};
 }
 
 QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
     const DataRelay::MessageEnvelope& message,
     const DataRelay::RouteContext& context)
 {
+    if (context.source.instanceId == m_agentTargetId
+        && context.source.pluginId == QStringLiteral("builtin.tcp"))
+        return processAgentBytes(message, context);
     if (message.kind != DataRelay::MessageKind::Request
         && message.kind != DataRelay::MessageKind::Event)
         return {};
-    if (!RequestParser::supportsTopic(message.topic)) return {};
+    if (!RequestParser::supportsTopic(message.topic))
+        return {};
 
     const auto canRespond
         = message.kind == DataRelay::MessageKind::Request
@@ -176,7 +361,8 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
     ParseError parseError;
     if (!m_parser.parse(message, &request, &parseError))
     {
-        if (!canRespond) return {};
+        if (!canRespond)
+            return {};
         return {controlResponse(message,
                                 context.requestHandle,
                                 parseError.code,
@@ -189,25 +375,49 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
         QString detail;
         if (!m_training.beginPublish(train->trainId, &detail))
         {
-            if (!canRespond) return {};
-            return {controlResponse(message, context.requestHandle, 409, detail)};
+            if (!canRespond)
+                return {};
+            return {
+                controlResponse(message, context.requestHandle, 409, detail)};
         }
         const auto target = allowedUdpTarget(context);
         if (target.isEmpty())
         {
             m_training.rollbackPublish();
-            if (!canRespond) return {};
+            if (!canRespond)
+                return {};
             return {controlResponse(
                 message,
                 context.requestHandle,
                 500,
-                QStringLiteral("Configured UDP target is not allowed by this route"))};
+                QStringLiteral(
+                    "Configured UDP target is not allowed by this route"))};
         }
 
-        const auto url = QUrl(train->source.value("scenario")
-                                  .toObject()
-                                  .value("url")
-                                  .toString());
+        const auto url = QUrl(
+            train->source.value("scenario").toObject().value("url").toString());
+        auto resolveConfig = m_config;
+        if (message.deadlineUtc.isValid())
+        {
+            const auto downloadBudget
+                = QDateTime::currentDateTimeUtc().msecsTo(message.deadlineUtc)
+                  - m_config.agentAckTimeoutMs - 500;
+            if (downloadBudget < 1)
+            {
+                m_training.rollbackPublish();
+                if (!canRespond)
+                    return {};
+                return {controlResponse(
+                    message,
+                    context.requestHandle,
+                    504,
+                    QStringLiteral("Request deadline leaves no time for Agent "
+                                   "acknowledgement"))};
+            }
+            resolveConfig.downloadTimeoutMs
+                = qMin(resolveConfig.downloadTimeoutMs, int(downloadBudget));
+        }
+        m_resolver.configure(resolveConfig);
         m_pendingPublish = PendingPublish{*train,
                                           message,
                                           context.requestHandle,
@@ -222,8 +432,10 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
         {
             m_pendingPublish.reset();
             m_training.rollbackPublish();
-            if (!canRespond) return {};
-            return {controlResponse(message, context.requestHandle, 400, detail)};
+            if (!canRespond)
+                return {};
+            return {
+                controlResponse(message, context.requestHandle, 400, detail)};
         }
         return {};
     }
@@ -231,34 +443,37 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
     QString stateError;
     if (!m_training.authorize(requestTrainId(request), &stateError))
     {
-        if (!canRespond) return {};
-        return {controlResponse(message,
-                                context.requestHandle,
-                                409,
-                                stateError)};
+        if (!canRespond)
+            return {};
+        return {
+            controlResponse(message, context.requestHandle, 409, stateError)};
     }
 
     EncodeResult encoded;
     if (!m_encoder.encode(request, &encoded))
     {
-        if (!canRespond) return {};
+        if (!canRespond)
+            return {};
         return {controlResponse(
             message,
             context.requestHandle,
             501,
             encoded.error.isEmpty()
-                ? QStringLiteral("Tengden multicast protocol is not implemented")
+                ? QStringLiteral(
+                      "Tengden multicast protocol is not implemented")
                 : encoded.error)};
     }
     const auto target = allowedUdpTarget(context);
     if (target.isEmpty())
     {
-        if (!canRespond) return {};
+        if (!canRespond)
+            return {};
         return {controlResponse(
             message,
             context.requestHandle,
             500,
-            QStringLiteral("Configured UDP target is not allowed by this route"))};
+            QStringLiteral(
+                "Configured UDP target is not allowed by this route"))};
     }
     if (train && train->state == 5)
         m_training.completeEnd(train->trainId, nullptr);

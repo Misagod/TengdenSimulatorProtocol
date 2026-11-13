@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    project(DataRelayTengdenSimulatorProtocol VERSION 0.2.0 LANGUAGES CXX)
+    project(DataRelayTengdenSimulatorProtocol VERSION 0.3.0 LANGUAGES CXX)
 endif()
 
 set(CMAKE_CXX_STANDARD 17)
@@ -55,6 +55,19 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     qt_standard_project_setup(REQUIRES 6.9)
 endif()
 
+add_library(tengden_launch_agent_protocol STATIC
+    agent_protocol/agent_messages.hpp
+    agent_protocol/agent_messages.cpp
+    agent_protocol/frame_codec.hpp
+    agent_protocol/frame_codec.cpp
+    agent_protocol/message_codec.hpp
+    agent_protocol/message_codec.cpp)
+target_include_directories(tengden_launch_agent_protocol PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(tengden_launch_agent_protocol PUBLIC Qt6::Core)
+set_target_properties(tengden_launch_agent_protocol PROPERTIES
+    POSITION_INDEPENDENT_CODE ON)
+
 add_library(tengden_simulator_protocol_core STATIC
     tengden_simulator_protocol.hpp
     tengden_simulator_protocol.cpp
@@ -69,6 +82,12 @@ add_library(tengden_simulator_protocol_core STATIC
     scenario/scenario_resolver.cpp
     training/training_session.hpp
     training/training_session.cpp
+    agent_control/agent_registry.hpp
+    agent_control/agent_registry.cpp
+    agent_control/launch_plan.hpp
+    agent_control/launch_plan.cpp
+    agent_control/launch_coordinator.hpp
+    agent_control/launch_coordinator.cpp
     core/control_request.hpp
     core/request_parser.hpp
     core/request_parser.cpp
@@ -81,16 +100,59 @@ add_library(tengden_simulator_protocol_core STATIC
 target_include_directories(tengden_simulator_protocol_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(tengden_simulator_protocol_core PUBLIC
-    DataRelay::Sdk Qt6::Network ${TENGDEN_ZLIB_TARGET})
+    DataRelay::Sdk Qt6::Network ${TENGDEN_ZLIB_TARGET}
+    tengden_launch_agent_protocol)
 set_target_properties(tengden_simulator_protocol_core PROPERTIES
     POSITION_INDEPENDENT_CODE ON)
+
+if(MSVC)
+    foreach(target
+            tengden_launch_agent_protocol
+            tengden_simulator_protocol_core)
+        target_compile_options(${target} PRIVATE
+            $<$<CONFIG:Debug>:/Zi>)
+    endforeach()
+endif()
 
 qt_add_plugin(tengden_simulator_protocol SHARED
     CLASS_NAME TengdenSimulatorProtocolPlugin
     tengden_simulator_protocol_plugin.cpp)
 target_link_libraries(tengden_simulator_protocol PRIVATE
     tengden_simulator_protocol_core)
+if(MSVC)
+    target_compile_options(tengden_simulator_protocol PRIVATE
+        $<$<CONFIG:Debug>:/Zi>)
+    target_link_options(tengden_simulator_protocol PRIVATE
+        $<$<CONFIG:Debug>:/DEBUG:FULL>)
+endif()
 datarelay_configure_plugin(tengden_simulator_protocol)
+
+if(WIN32)
+    add_library(tengden_launch_agent_core STATIC
+        launch_agent/agent_config.hpp
+        launch_agent/agent_config.cpp
+        launch_agent/connection_client.hpp
+        launch_agent/connection_client.cpp
+        launch_agent/launch_executor.hpp
+        launch_agent/launch_executor.cpp
+        launch_agent/windows_process_manager.hpp
+        launch_agent/windows_process_manager.cpp)
+    target_include_directories(tengden_launch_agent_core PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(tengden_launch_agent_core PUBLIC
+        tengden_launch_agent_protocol Qt6::Network Shell32)
+    qt_add_executable(tengden_launch_agent launch_agent/main.cpp)
+    target_link_libraries(tengden_launch_agent PRIVATE
+        tengden_launch_agent_core)
+    if(MSVC)
+        target_compile_options(tengden_launch_agent_core PRIVATE
+            $<$<CONFIG:Debug>:/Zi>)
+        target_compile_options(tengden_launch_agent PRIVATE
+            $<$<CONFIG:Debug>:/Zi>)
+        target_link_options(tengden_launch_agent PRIVATE
+            $<$<CONFIG:Debug>:/DEBUG:FULL>)
+    endif()
+endif()
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set_target_properties(tengden_simulator_protocol PROPERTIES
@@ -160,9 +222,50 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             tests/test_training_session.cpp)
         tengden_add_test(tengden_protocol_tests
             tests/test_protocol.cpp)
+        tengden_add_test(tengden_agent_protocol_tests
+            tests/test_agent_protocol.cpp)
+        tengden_add_test(tengden_agent_control_tests
+            tests/test_agent_control.cpp)
+        if(WIN32)
+            add_executable(tengden_process_helper tests/process_helper.cpp)
+            qt_add_executable(tengden_agent_config_tests
+                tests/test_agent_config.cpp)
+            target_link_libraries(tengden_agent_config_tests PRIVATE
+                tengden_launch_agent_core Qt6::Test)
+            add_test(NAME tengden_agent_config_tests
+                COMMAND tengden_agent_config_tests)
+            set_tests_properties(tengden_agent_config_tests PROPERTIES
+                TIMEOUT 30
+                ENVIRONMENT "QT_FATAL_WARNINGS=0"
+                ENVIRONMENT_MODIFICATION
+                    "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+            qt_add_executable(tengden_agent_runtime_tests
+                tests/test_agent_runtime.cpp)
+            target_link_libraries(tengden_agent_runtime_tests PRIVATE
+                tengden_launch_agent_core Qt6::Test)
+            add_dependencies(tengden_agent_runtime_tests tengden_process_helper)
+            add_test(NAME tengden_agent_runtime_tests
+                COMMAND tengden_agent_runtime_tests)
+            set_tests_properties(tengden_agent_runtime_tests PROPERTIES
+                TIMEOUT 30
+                ENVIRONMENT "QT_FATAL_WARNINGS=0"
+                ENVIRONMENT_MODIFICATION
+                    "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+        endif()
     endif()
 endif()
 
 install(TARGETS tengden_simulator_protocol
     RUNTIME DESTINATION ${DATARELAY_PLUGIN_INSTALL_DIR}
     LIBRARY DESTINATION ${DATARELAY_PLUGIN_INSTALL_DIR})
+if(WIN32)
+    install(TARGETS tengden_launch_agent
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    qt_generate_deploy_app_script(
+        TARGET tengden_launch_agent
+        OUTPUT_SCRIPT tengden_launch_agent_deploy_script
+        NO_UNSUPPORTED_PLATFORM_ERROR)
+    install(SCRIPT ${tengden_launch_agent_deploy_script})
+    install(FILES launch_agent/launch-agent.example.json
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/tengden-simulator)
+endif()
