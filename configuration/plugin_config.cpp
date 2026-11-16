@@ -65,7 +65,7 @@ bool parsePluginConfig(const QJsonObject& object,
 
     qint64 timeout = 0, archiveBytes = 0, xmlBytes = 0;
     qint64 ackTimeout = 0, retryDelay = 0, heartbeat = 0, offline = 0;
-    qint64 frameBytes = 0;
+    qint64 frameBytes = 0, maximumTrainings = 0;
     if (!boundedInteger(object,
                         "downloadTimeoutMs",
                         10000,
@@ -121,6 +121,13 @@ bool parsePluginConfig(const QJsonObject& object,
                            1024,
                            16 * 1024 * 1024,
                            &frameBytes,
+                           error)
+        || !boundedInteger(object,
+                           "maxConcurrentTrainings",
+                           16,
+                           1,
+                           256,
+                           &maximumTrainings,
                            error))
         return false;
     if (xmlBytes > archiveBytes)
@@ -151,6 +158,7 @@ bool parsePluginConfig(const QJsonObject& object,
     parsed.agentHeartbeatIntervalMs = int(heartbeat);
     parsed.agentOfflineAfterMs = int(offline);
     parsed.maxAgentFrameBytes = qsizetype(frameBytes);
+    parsed.maxConcurrentTrainings = int(maximumTrainings);
     *config = parsed;
     return true;
 }

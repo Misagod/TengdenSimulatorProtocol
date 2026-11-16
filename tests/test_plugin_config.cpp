@@ -24,6 +24,7 @@ private slots:
         QCOMPARE(config.agentAckTimeoutMs, 3000);
         QCOMPARE(config.agentRetryDelayMs, 1000);
         QCOMPARE(config.maxAgentFrameBytes, qsizetype(1024 * 1024));
+        QCOMPARE(config.maxConcurrentTrainings, 16);
     }
 
     void rejectsInvalid_data()
@@ -46,6 +47,9 @@ private slots:
         heartbeat.insert("agentHeartbeatIntervalMs", 3000);
         heartbeat.insert("agentOfflineAfterMs", 3000);
         QTest::newRow("offline-before-heartbeat") << heartbeat;
+        auto trainings = validConfig();
+        trainings.insert("maxConcurrentTrainings", 257);
+        QTest::newRow("too-many-trainings") << trainings;
     }
 
     void rejectsInvalid()

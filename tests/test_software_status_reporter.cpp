@@ -44,15 +44,16 @@ private slots:
     void reportsCachedRunningImmediatelyAndPeriodically()
     {
         SoftwareStatusReporter reporter;
-        reporter.configure(40);
         QList<QByteArray> sent;
+        reporter.configure(40,
+                           [](qint64) { return true; },
+                           [&](const QByteArray& payload) {
+                               sent.append(payload);
+                           });
         const QHash<QString, QJsonObject> cached{
             {"3001:4001", status(3001, 4001, "running")},
             {"3001:4002", status(3001, 4002, "running")}};
-        reporter.start(reportPlan(),
-                       cached,
-                       [](qint64) { return true; },
-                       [&](const QByteArray& payload) { sent.append(payload); });
+        reporter.addTraining(reportPlan(), cached);
 
         QCOMPARE(sent.size(), 1);
         QCOMPARE(sent.first(),
@@ -64,12 +65,13 @@ private slots:
     void tracksHostsIndependentlyAndStopsNonRunning()
     {
         SoftwareStatusReporter reporter;
-        reporter.configure(40);
         QList<QByteArray> sent;
-        reporter.start(reportPlan(),
-                       {},
-                       [](qint64) { return true; },
-                       [&](const QByteArray& payload) { sent.append(payload); });
+        reporter.configure(40,
+                           [](qint64) { return true; },
+                           [&](const QByteArray& payload) {
+                               sent.append(payload);
+                           });
+        reporter.addTraining(reportPlan());
         reporter.update(status(3001, 4001, "starting"));
         QCOMPARE(sent.size(), 0);
         reporter.update(status(3001, 4001, "running"));
@@ -88,13 +90,14 @@ private slots:
     void pausesOfflineHostAndRestoresFromSnapshot()
     {
         SoftwareStatusReporter reporter;
-        reporter.configure(40);
         bool online = false;
         QList<QByteArray> sent;
-        reporter.start(reportPlan(),
-                       {},
-                       [&](qint64) { return online; },
-                       [&](const QByteArray& payload) { sent.append(payload); });
+        reporter.configure(40,
+                           [&](qint64) { return online; },
+                           [&](const QByteArray& payload) {
+                               sent.append(payload);
+                           });
+        reporter.addTraining(reportPlan());
         reporter.update(status(3001, 4001, "running"));
         QTest::qWait(80);
         QCOMPARE(sent.size(), 0);
@@ -112,12 +115,13 @@ private slots:
     void stopClearsAllPeriodicReports()
     {
         SoftwareStatusReporter reporter;
-        reporter.configure(40);
         QList<QByteArray> sent;
-        reporter.start(reportPlan(),
-                       {},
-                       [](qint64) { return true; },
-                       [&](const QByteArray& payload) { sent.append(payload); });
+        reporter.configure(40,
+                           [](qint64) { return true; },
+                           [&](const QByteArray& payload) {
+                               sent.append(payload);
+                           });
+        reporter.addTraining(reportPlan());
         reporter.update(status(3001, 4001, "running"));
         QCOMPARE(sent.size(), 1);
         reporter.stop();
@@ -125,6 +129,35 @@ private slots:
         QTest::qWait(100);
         QVERIFY(sent.isEmpty());
         QVERIFY(!reporter.active());
+    }
+
+    void keepsTrainingsIndependent()
+    {
+        SoftwareStatusReporter reporter;
+        QList<QByteArray> sent;
+        reporter.configure(40,
+                           [](qint64) { return true; },
+                           [&](const QByteArray& payload) {
+                               sent.append(payload);
+                           });
+        auto second = reportPlan();
+        second.trainId = 124;
+        second.planeId = 1002;
+        second.hosts.clear();
+        second.hosts.insert(
+            3002,
+            HostLaunchBatch{3002,
+                            {{2100, 4001, "two", "two.exe", "", "1"}}});
+        reporter.addTraining(reportPlan());
+        reporter.addTraining(second);
+        reporter.update(status(3001, 4001, "running", 123));
+        reporter.update(status(3002, 4001, "running", 124));
+        QCOMPARE(sent.size(), 2);
+        reporter.removeTraining(123);
+        sent.clear();
+        QTRY_VERIFY_WITH_TIMEOUT(!sent.isEmpty(), 250);
+        for (const auto& payload : std::as_const(sent))
+            QVERIFY(payload.contains("\"trainId\":124"));
     }
 };
 

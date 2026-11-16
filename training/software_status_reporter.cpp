@@ -14,28 +14,32 @@ SoftwareStatusReporter::SoftwareStatusReporter(QObject* parent)
             &SoftwareStatusReporter::reportOnline);
 }
 
-void SoftwareStatusReporter::configure(int intervalMs)
+void SoftwareStatusReporter::configure(int intervalMs,
+                                       HostOnline hostOnline,
+                                       Send send)
 {
     m_intervalMs = qMax(1, intervalMs);
+    m_hostOnline = std::move(hostOnline);
+    m_send = std::move(send);
     if (m_timer.isActive())
         m_timer.start(m_intervalMs);
 }
 
-QString SoftwareStatusReporter::key(qint64 hostId, qint64 softwareId)
+QString SoftwareStatusReporter::key(qint64 trainId,
+                                    qint64 hostId,
+                                    qint64 softwareId)
 {
-    return QStringLiteral("%1:%2").arg(hostId).arg(softwareId);
+    return QStringLiteral("%1:%2:%3")
+        .arg(trainId)
+        .arg(hostId)
+        .arg(softwareId);
 }
 
-void SoftwareStatusReporter::start(
+void SoftwareStatusReporter::addTraining(
     const LaunchPlan& plan,
-    const QHash<QString, QJsonObject>& initialStatuses,
-    HostOnline hostOnline,
-    Send send)
+    const QHash<QString, QJsonObject>& initialStatuses)
 {
-    stop();
-    m_trainId = plan.trainId;
-    m_hostOnline = std::move(hostOnline);
-    m_send = std::move(send);
+    removeTraining(plan.trainId);
     for (auto host = plan.hosts.cbegin(); host != plan.hosts.cend(); ++host)
         for (const auto& task : host->tasks)
             if (task.reportFlag == QStringLiteral("1"))
@@ -46,7 +50,9 @@ void SoftwareStatusReporter::start(
                 target.hostId = host->hostId;
                 target.seatId = task.seatId;
                 target.softwareId = task.softwareId;
-                m_targets.insert(key(target.hostId, target.softwareId),
+                m_targets.insert(key(target.trainId,
+                                     target.hostId,
+                                     target.softwareId),
                                  target);
             }
 
@@ -57,6 +63,21 @@ void SoftwareStatusReporter::start(
         m_timer.start(m_intervalMs);
 }
 
+void SoftwareStatusReporter::removeTraining(qint64 trainId)
+{
+    for (auto iterator = m_targets.begin(); iterator != m_targets.end();)
+        if (iterator->trainId == trainId)
+        {
+            m_running.remove(iterator.key());
+            m_reported.remove(iterator.key());
+            iterator = m_targets.erase(iterator);
+        }
+        else
+            ++iterator;
+    if (m_targets.isEmpty())
+        m_timer.stop();
+}
+
 void SoftwareStatusReporter::update(const QJsonObject& status)
 {
     if (!active())
@@ -65,8 +86,8 @@ void SoftwareStatusReporter::update(const QJsonObject& status)
     const auto hostId = qint64(status.value("hostId").toDouble(-1));
     const auto softwareId
         = qint64(status.value("softwareId").toDouble(-1));
-    const auto statusKey = key(hostId, softwareId);
-    if (trainId != m_trainId || !m_targets.contains(statusKey))
+    const auto statusKey = key(trainId, hostId, softwareId);
+    if (!m_targets.contains(statusKey))
         return;
 
     if (status.value("state").toString() == QStringLiteral("running"))
@@ -96,12 +117,9 @@ void SoftwareStatusReporter::clearHost(qint64 hostId)
 void SoftwareStatusReporter::stop()
 {
     m_timer.stop();
-    m_trainId = 0;
     m_targets.clear();
     m_running.clear();
     m_reported.clear();
-    m_hostOnline = {};
-    m_send = {};
 }
 
 bool SoftwareStatusReporter::active() const

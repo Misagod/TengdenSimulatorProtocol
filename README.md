@@ -6,10 +6,10 @@ This repository builds the bidirectional DataRelay plugin
 resolves the selected scenario aircraft, coordinates software startup on every
 participating host, and only then publishes the simulator multicast message.
 
-The Tengden multicast wire format has not yet been supplied. The current
-encoder therefore returns HTTP 501 before sending any Agent command or
-placeholder datagram. That remaining protocol work is isolated in
-`core/multicast_encoder.cpp`.
+The Tengden multicast wire format has not yet been supplied. Training start
+and end still coordinate Agents without emitting simulator datagrams; other
+simulator-control messages return HTTP 501. The remaining wire-format work is
+isolated in `core/multicast_encoder.cpp`.
 
 ## Protocol configuration
 
@@ -26,7 +26,8 @@ Each plugin instance controls one aircraft identity:
   "agentRetryDelayMs": 1000,
   "agentHeartbeatIntervalMs": 3000,
   "agentOfflineAfterMs": 10000,
-  "maxAgentFrameBytes": 1048576
+  "maxAgentFrameBytes": 1048576,
+  "maxConcurrentTrainings": 16
 }
 ```
 
@@ -41,6 +42,13 @@ Other planes and `engineSeat` are excluded. Tasks are grouped into one batch
 per host. Every host must have a live Agent session and every Agent must accept
 its full batch before simulator UDP output is released. Rejection or timeout
 cancels already accepted batches and rolls the publication back.
+
+One Protocol instance can maintain multiple trainings concurrently. State,
+scenario downloads, Agent coordination and software reporting are isolated by
+`trainId`. A host is reserved by at most one training at a time; publications
+that overlap an already reserved host are rejected without affecting other
+trainings. `maxConcurrentTrainings` defaults to 16 and accepts values from 1
+through 256.
 
 ## DataRelay session setup
 
@@ -134,7 +142,7 @@ ctest --preset windows-msvc-debug
 cmake --install build/windows-msvc-release --prefix "$PWD/package"
 ```
 
-The plugin and Agent version is `0.4.0`. An accepted training `state=5`
+The plugin and Agent version is `0.5.0`. An accepted training `state=5`
 request cancels every launch command recorded for the active training and only
 completes after all online Agents acknowledge that their managed processes
 have stopped. Software restart commands remain reserved for a later extension

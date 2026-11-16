@@ -1,17 +1,15 @@
 #pragma once
 
+#include <QHash>
 #include <agent_control/agent_registry.hpp>
-#include <agent_control/launch_coordinator.hpp>
-#include <agent_control/stop_coordinator.hpp>
 #include <agent_protocol/frame_codec.hpp>
 #include <configuration/plugin_config.hpp>
 #include <core/multicast_encoder.hpp>
 #include <core/request_parser.hpp>
 #include <datarelay/plugin_api.hpp>
-#include <optional>
-#include <scenario/scenario_resolver.hpp>
-#include <training/training_session.hpp>
 #include <training/software_status_reporter.hpp>
+#include <training/training_context.hpp>
+#include <training/training_manager.hpp>
 
 namespace TengdenSimulator {
 
@@ -32,30 +30,6 @@ public:
         const DataRelay::RouteContext& context) override;
 
 private:
-    struct PendingPublish
-    {
-        TrainControlRequest request;
-        DataRelay::MessageEnvelope message;
-        DataRelay::RequestHandle completionHandle
-            = DataRelay::InvalidRequestHandle;
-        QString targetChannelId;
-        bool canRespond = false;
-        EncodeResult encoded;
-        ActiveTraining active;
-        LaunchPlan launchPlan;
-    };
-
-    struct PendingStop
-    {
-        TrainControlRequest request;
-        DataRelay::MessageEnvelope message;
-        DataRelay::RequestHandle completionHandle
-            = DataRelay::InvalidRequestHandle;
-        QString targetChannelId;
-        bool canRespond = false;
-        EncodeResult encoded;
-    };
-
     QString allowedUdpTarget(const DataRelay::RouteContext& context) const;
     QList<DataRelay::ProtocolOutput> encodedOutputs(
         const DataRelay::MessageEnvelope& message,
@@ -65,9 +39,12 @@ private:
         const EncodeResult& encoded,
         int responseStatus,
         const QString& responseMessage) const;
-    void finishPublish(ScenarioResolveResult result);
-    void finishAgentLaunch(LaunchCoordinationResult result);
-    void finishAgentStop(StopCoordinationResult result);
+    TrainingContext* context(qint64 trainId) const;
+    void removeContext(qint64 trainId);
+    void failPublish(qint64 trainId, int status, const QString& message);
+    void finishPublish(qint64 trainId, ScenarioResolveResult result);
+    void finishAgentLaunch(qint64 trainId, LaunchCoordinationResult result);
+    void finishAgentStop(qint64 trainId, StopCoordinationResult result);
     QList<DataRelay::ProtocolOutput> processAgentBytes(
         const DataRelay::MessageEnvelope& message,
         const DataRelay::RouteContext& context);
@@ -79,15 +56,10 @@ private:
     PluginConfig m_config;
     RequestParser m_parser;
     MulticastEncoder m_encoder;
-    ScenarioResolver m_resolver;
-    TrainingSession m_training;
+    TrainingManager m_training;
     AgentRegistry m_agents;
-    LaunchCoordinator m_launchCoordinator;
-    StopCoordinator m_stopCoordinator;
     SoftwareStatusReporter m_statusReporter;
-    std::optional<PendingPublish> m_pendingPublish;
-    std::optional<PendingStop> m_pendingStop;
-    QList<ActiveAgentLaunch> m_activeAgentLaunches;
+    QHash<qint64, TrainingContext*> m_contexts;
     QString m_udpTargetId;
     QString m_agentTargetId;
     QString m_statusTargetId;

@@ -16,6 +16,7 @@ struct PluginConfig
     int agentHeartbeatIntervalMs = 3000;
     int agentOfflineAfterMs = 10000;
     qsizetype maxAgentFrameBytes = 1024 * 1024;
+    int maxConcurrentTrainings = 16;
 };
 
 bool parsePluginConfig(const QJsonObject& object,

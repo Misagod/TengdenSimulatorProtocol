@@ -29,7 +29,7 @@ public:
     {
         return {QStringLiteral("builtin.tengden-simulator"),
                 tr("Tengden Simulator Protocol"),
-                QStringLiteral("0.4.0"),
+                QStringLiteral("0.5.0"),
                 tr("Bridge training-control HTTP requests to the Tengden "
                    "simulator multicast protocol")};
     }
@@ -51,7 +51,8 @@ public:
                         "agentRetryDelayMs",
                         "agentHeartbeatIntervalMs",
                         "agentOfflineAfterMs",
-                        "maxAgentFrameBytes"}},
+                        "maxAgentFrameBytes",
+                        "maxConcurrentTrainings"}},
             {"properties",
              QJsonObject{
                  {"typeCode",
@@ -106,7 +107,13 @@ public:
                               {"minimum", 1024},
                               {"maximum", 16777216},
                               {"default", 1048576},
-                              {"title", tr("Maximum Agent frame bytes")}}}}},
+                              {"title", tr("Maximum Agent frame bytes")}}},
+                 {"maxConcurrentTrainings",
+                  QJsonObject{{"type", "integer"},
+                              {"minimum", 1},
+                              {"maximum", 256},
+                              {"default", 16},
+                              {"title", tr("Maximum concurrent trainings")}}}}},
             {"required", QJsonArray{"typeCode", "planeCode"}},
             {"additionalProperties", false}};
     }

@@ -140,8 +140,8 @@ private slots:
                  qPrintable(error));
         const auto cached = registry.softwareStatuses();
         QCOMPARE(cached.size(), 1);
-        QCOMPARE(cached.value("3001:4001").value("hostId").toInt(), 3001);
-        QCOMPARE(cached.value("3001:4001").value("state").toString(),
+        QCOMPARE(cached.value("123:3001:4001").value("hostId").toInt(), 3001);
+        QCOMPARE(cached.value("123:3001:4001").value("state").toString(),
                  QStringLiteral("running"));
 
         QVERIFY(!registerAgent(registry, 3001, "peer-2").isEmpty());

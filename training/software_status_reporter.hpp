@@ -28,24 +28,23 @@ public:
 
     explicit SoftwareStatusReporter(QObject* parent = nullptr);
 
-    void configure(int intervalMs = 3000);
-    void start(const LaunchPlan& plan,
-               const QHash<QString, QJsonObject>& initialStatuses,
-               HostOnline hostOnline,
-               Send send);
+    void configure(int intervalMs, HostOnline hostOnline, Send send);
+    void addTraining(
+        const LaunchPlan& plan,
+        const QHash<QString, QJsonObject>& initialStatuses = {});
+    void removeTraining(qint64 trainId);
     void update(const QJsonObject& status);
     void clearHost(qint64 hostId);
     void stop();
     bool active() const;
 
 private:
-    static QString key(qint64 hostId, qint64 softwareId);
+    static QString key(qint64 trainId, qint64 hostId, qint64 softwareId);
     void reportNow(const QString& key);
     void reportOnline();
 
     QTimer m_timer;
     int m_intervalMs = 3000;
-    qint64 m_trainId = 0;
     QHash<QString, SoftwareStatusTarget> m_targets;
     QSet<QString> m_running;
     QSet<QString> m_reported;

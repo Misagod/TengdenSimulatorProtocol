@@ -51,7 +51,7 @@ int main(int argc, char* argv[])
     QCoreApplication application(argc, argv);
     QCoreApplication::setApplicationName(
         QStringLiteral("tengden_launch_agent"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("0.4.0"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("0.5.0"));
     qInstallMessageHandler(consoleMessageHandler);
     QCommandLineParser parser;
     parser.setApplicationDescription(

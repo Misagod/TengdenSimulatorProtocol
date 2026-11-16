@@ -246,6 +246,125 @@ private slots:
                  400);
     }
 
+    void publishesDifferentTrainingsConcurrently()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        const auto archive
+            = storedZip({{"PAC3/scenario.xml", scenarioXml(airplaneXml())}});
+        int connectionNumber = 0;
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (server.hasPendingConnections())
+            {
+                auto* socket = server.nextPendingConnection();
+                const auto delay = connectionNumber++ == 0 ? 80 : 10;
+                connect(socket,
+                        &QTcpSocket::readyRead,
+                        socket,
+                        [socket, archive, delay] {
+                            socket->readAll();
+                            QTimer::singleShot(delay, socket, [socket, archive] {
+                                const auto headers
+                                    = QByteArray(
+                                          "HTTP/1.1 200 OK\r\nContent-Type: "
+                                          "application/zip\r\nContent-Length: ")
+                                      + QByteArray::number(archive.size())
+                                      + "\r\nConnection: close\r\n\r\n";
+                                socket->write(headers + archive);
+                                socket->disconnectFromHost();
+                            });
+                        });
+            }
+        });
+
+        TengdenSimulatorProtocol protocol;
+        QString error;
+        QVERIFY2(protocol.configure(validConfig(), &error), qPrintable(error));
+        QVERIFY2(protocol.activate(activationContext(), &error),
+                 qPrintable(error));
+        QSignalSpy ready(&protocol,
+                         &DataRelay::IForwardProtocol::outboundReady);
+        auto first = validPublish();
+        auto firstScenario = first.value("scenario").toObject();
+        firstScenario.insert(
+            "url",
+            QStringLiteral("http://127.0.0.1:%1/first.zip")
+                .arg(server.serverPort()));
+        first.insert("scenario", firstScenario);
+        auto second = first;
+        second.insert("trainId", 124);
+        auto secondScenario = second.value("scenario").toObject();
+        secondScenario.insert(
+            "url",
+            QStringLiteral("http://127.0.0.1:%1/second.zip")
+                .arg(server.serverPort()));
+        second.insert("scenario", secondScenario);
+
+        QVERIFY(protocol
+                    .process(httpRequest("/trainControl", first),
+                             routeContext())
+                    .isEmpty());
+        QVERIFY(protocol
+                    .process(httpRequest("/trainControl", second),
+                             routeContext())
+                    .isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 2, 3000);
+        for (int index = 0; index < 2; ++index)
+        {
+            const auto outputs
+                = qvariant_cast<QList<DataRelay::ProtocolOutput>>(
+                    ready.at(index).constFirst());
+            QCOMPARE(outputs.size(), 1);
+            QCOMPARE(outputs.first()
+                         .message.metadata.value("control.status")
+                         .toInt(),
+                     503);
+        }
+    }
+
+    void rejectsPublicationBeyondConfiguredLimit()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (server.hasPendingConnections())
+            {
+                auto* socket = server.nextPendingConnection();
+                connect(socket, &QTcpSocket::readyRead, socket, [socket] {
+                    socket->readAll();
+                });
+            }
+        });
+
+        TengdenSimulatorProtocol protocol;
+        QString error;
+        auto config = validConfig();
+        config.insert("maxConcurrentTrainings", 1);
+        QVERIFY2(protocol.configure(config, &error), qPrintable(error));
+        QVERIFY2(protocol.activate(activationContext(), &error),
+                 qPrintable(error));
+        auto first = validPublish();
+        auto scenario = first.value("scenario").toObject();
+        scenario.insert("url",
+                        QStringLiteral("http://127.0.0.1:%1/pending.zip")
+                            .arg(server.serverPort()));
+        first.insert("scenario", scenario);
+        QVERIFY(protocol
+                    .process(httpRequest("/trainControl", first),
+                             routeContext())
+                    .isEmpty());
+
+        auto second = first;
+        second.insert("trainId", 124);
+        const auto outputs = protocol.process(
+            httpRequest("/trainControl", second), routeContext());
+        QCOMPARE(outputs.size(), 1);
+        QCOMPARE(outputs.first()
+                     .message.metadata.value("control.status")
+                     .toInt(),
+                 503);
+    }
+
     void eventFailuresDoNotProduceResponses_data()
     {
         QTest::addColumn<QJsonObject>("body");

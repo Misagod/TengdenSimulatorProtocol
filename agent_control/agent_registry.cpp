@@ -15,6 +15,14 @@ QStringList strings(const QJsonArray& array)
     return result;
 }
 
+QString statusKey(qint64 trainId, qint64 hostId, qint64 softwareId)
+{
+    return QStringLiteral("%1:%2:%3")
+        .arg(trainId)
+        .arg(hostId)
+        .arg(softwareId);
+}
+
 }  // namespace
 
 AgentRegistry::AgentRegistry(int offlineAfterMs, int heartbeatIntervalMs)
@@ -60,9 +68,8 @@ bool AgentRegistry::handle(const QString& peer,
         session.hostname = message.body.value("hostname").toString();
         session.capabilities = capabilities;
         session.lastSeenUtc = now;
-        const auto statusPrefix = QStringLiteral("%1:").arg(hostId);
         for (auto iterator = m_statuses.begin(); iterator != m_statuses.end();)
-            if (iterator.key().startsWith(statusPrefix))
+            if (qint64(iterator->value("hostId").toDouble(-1)) == hostId)
                 iterator = m_statuses.erase(iterator);
             else
                 ++iterator;
@@ -109,11 +116,14 @@ bool AgentRegistry::handle(const QString& peer,
     {
         auto status = message.body;
         status.insert("hostId", double(session->hostId));
+        const auto trainId = qint64(status.value("trainId").toDouble(-1));
         const auto softwareId
-            = qint64(status.value("softwareId").toDouble());
-        const auto key
-            = QStringLiteral("%1:%2").arg(session->hostId).arg(softwareId);
-        m_statuses.insert(key, status);
+            = qint64(status.value("softwareId").toDouble(-1));
+        if (trainId >= 0 && softwareId >= 0)
+            m_statuses.insert(statusKey(trainId,
+                                        session->hostId,
+                                        softwareId),
+                              status);
     }
     else if (message.type == QStringLiteral("heartbeat"))
     {
@@ -121,15 +131,17 @@ bool AgentRegistry::handle(const QString& peer,
         for (const auto& value : message.body.value("software").toArray())
         {
             auto status = value.toObject();
+            const auto trainId
+                = qint64(status.value("trainId").toDouble(-1));
             const auto softwareId
                 = qint64(status.value("softwareId").toDouble(-1));
-            if (softwareId < 0)
+            if (trainId < 0 || softwareId < 0)
                 continue;
             status.insert("hostId", double(session->hostId));
-            const auto key = QStringLiteral("%1:%2")
-                                 .arg(session->hostId)
-                                 .arg(softwareId);
-            m_statuses.insert(key, status);
+            m_statuses.insert(statusKey(trainId,
+                                        session->hostId,
+                                        softwareId),
+                              status);
         }
     }
     return true;
