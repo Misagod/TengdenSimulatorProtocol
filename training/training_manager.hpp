@@ -4,7 +4,7 @@
 #include <QSet>
 #include <QString>
 #include <optional>
-#include <scenario/scenario_types.hpp>
+#include <training/training_aircraft.hpp>
 
 namespace TengdenSimulator {
 

@@ -11,15 +11,18 @@ LaunchPlan reportPlan()
 {
     LaunchPlan plan;
     plan.trainId = 123;
-    plan.planeId = 1001;
     plan.hosts.insert(
         3001,
-        HostLaunchBatch{3001,
+        HostLaunchBatch{1001,
+                        {0x7696, 1},
+                        3001,
                         {{2001, 4001, "one", "one.exe", "", "1"},
                          {2001, 4002, "excluded", "two.exe", "", "0"}}});
     plan.hosts.insert(
         3002,
-        HostLaunchBatch{3002,
+        HostLaunchBatch{1001,
+                        {0x7696, 1},
+                        3002,
                         {{2002, 4001, "same-id", "three.exe", "", "1"}}});
     return plan;
 }
@@ -142,11 +145,12 @@ private slots:
                            });
         auto second = reportPlan();
         second.trainId = 124;
-        second.planeId = 1002;
         second.hosts.clear();
         second.hosts.insert(
             3002,
-            HostLaunchBatch{3002,
+            HostLaunchBatch{1002,
+                            {0x7696, 2},
+                            3002,
                             {{2100, 4001, "two", "two.exe", "", "1"}}});
         reporter.addTraining(reportPlan());
         reporter.addTraining(second);

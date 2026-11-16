@@ -16,9 +16,9 @@ QJsonObject requestBody(const LaunchPlan& plan, const HostLaunchBatch& batch)
                                  {"arguments", task.arguments},
                                  {"reportFlag", task.reportFlag}});
     return {{"trainId", double(plan.trainId)},
-            {"planeId", double(plan.planeId)},
-            {"typeCode", normalizedHexCode(plan.aircraft.typeCode)},
-            {"planeCode", normalizedHexCode(plan.aircraft.planeCode)},
+            {"planeId", double(batch.planeId)},
+            {"typeCode", normalizedHexCode(batch.aircraft.typeCode)},
+            {"planeCode", normalizedHexCode(batch.aircraft.planeCode)},
             {"hostId", double(batch.hostId)},
             {"tasks", tasks}};
 }

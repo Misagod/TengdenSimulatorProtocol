@@ -1,4 +1,5 @@
 #include <configuration/plugin_config.hpp>
+#include <QSet>
 #include <limits>
 
 namespace TengdenSimulator {
@@ -43,26 +44,26 @@ bool parsePluginConfig(const QJsonObject& object,
         return false;
     }
 
-    const auto typeValue = object.value("typeCode");
-    const auto planeValue = object.value("planeCode");
-    if (!typeValue.isString() || !planeValue.isString())
-    {
-        if (error)
-            *error
-                = QStringLiteral("typeCode and planeCode are required strings");
-        return false;
-    }
+    static const QSet<QString> allowed{
+        QStringLiteral("downloadTimeoutMs"),
+        QStringLiteral("maxScenarioArchiveBytes"),
+        QStringLiteral("maxScenarioXmlBytes"),
+        QStringLiteral("agentAckTimeoutMs"),
+        QStringLiteral("agentRetryDelayMs"),
+        QStringLiteral("agentHeartbeatIntervalMs"),
+        QStringLiteral("agentOfflineAfterMs"),
+        QStringLiteral("maxAgentFrameBytes"),
+        QStringLiteral("maxConcurrentTrainings")};
+    for (auto field = object.constBegin(); field != object.constEnd(); ++field)
+        if (!allowed.contains(field.key()))
+        {
+            if (error)
+                *error = QStringLiteral("Unsupported configuration field: %1")
+                             .arg(field.key());
+            return false;
+        }
 
     PluginConfig parsed;
-    if (!parseHexCode(typeValue.toString(), &parsed.aircraft.typeCode)
-        || !parseHexCode(planeValue.toString(), &parsed.aircraft.planeCode))
-    {
-        if (error)
-            *error = QStringLiteral(
-                "typeCode and planeCode must be 32-bit hexadecimal values");
-        return false;
-    }
-
     qint64 timeout = 0, archiveBytes = 0, xmlBytes = 0;
     qint64 ackTimeout = 0, retryDelay = 0, heartbeat = 0, offline = 0;
     qint64 frameBytes = 0, maximumTrainings = 0;

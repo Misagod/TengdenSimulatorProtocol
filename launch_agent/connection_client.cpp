@@ -52,7 +52,7 @@ ConnectionClient::ConnectionClient(AgentConfig config, QObject* parent)
             QStringLiteral("hello"),
             QJsonObject{{"hostId", double(m_config.hostId)},
                         {"agentInstanceId", m_instanceId},
-                        {"agentVersion", QStringLiteral("0.5.0")},
+            {"agentVersion", QStringLiteral("0.6.0")},
                         {"hostname", QHostInfo::localHostName()},
                         {"capabilities",
                          QJsonArray{QStringLiteral("launch-batch-v1"),

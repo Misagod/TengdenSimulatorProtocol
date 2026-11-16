@@ -9,17 +9,12 @@ class PluginConfigTest final : public QObject
 {
     Q_OBJECT
 private slots:
-    void parsesDefaultsAndEquivalentHex()
+    void parsesDefaults()
     {
         PluginConfig config;
         QString error;
-        QVERIFY2(parsePluginConfig(
-                     {{"typeCode", "00007696"}, {"planeCode", "0x0001"}},
-                     &config,
-                     &error),
+        QVERIFY2(parsePluginConfig({}, &config, &error),
                  qPrintable(error));
-        QCOMPARE(config.aircraft.typeCode, quint32(0x7696));
-        QCOMPARE(config.aircraft.planeCode, quint32(1));
         QCOMPARE(config.downloadTimeoutMs, 10000);
         QCOMPARE(config.agentAckTimeoutMs, 3000);
         QCOMPARE(config.agentRetryDelayMs, 1000);
@@ -30,11 +25,8 @@ private slots:
     void rejectsInvalid_data()
     {
         QTest::addColumn<QJsonObject>("config");
-        QTest::newRow("missing") << QJsonObject{};
-        QTest::newRow("not-hex")
-            << QJsonObject{{"typeCode", "xyz"}, {"planeCode", "1"}};
-        QTest::newRow("overflow")
-            << QJsonObject{{"typeCode", "100000000"}, {"planeCode", "1"}};
+        QTest::newRow("removed-aircraft-fields")
+            << QJsonObject{{"typeCode", "7696"}, {"planeCode", "1"}};
         auto limits = validConfig();
         limits.insert("maxScenarioXmlBytes", 2000000);
         limits.insert("maxScenarioArchiveBytes", 1000000);

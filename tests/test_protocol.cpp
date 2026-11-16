@@ -246,6 +246,96 @@ private slots:
                  400);
     }
 
+    void publicationBuildsLaunchesForEveryPlane()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        const auto archive = storedZip(
+            {{"scenario.xml",
+              scenarioXml(airplaneXml("7696", "1", "first")
+                          + airplaneXml("7696", "2", "second"))}});
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            auto* socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [socket, archive] {
+                socket->readAll();
+                socket->write(QByteArray("HTTP/1.1 200 OK\r\nContent-Length: ")
+                              + QByteArray::number(archive.size())
+                              + "\r\nConnection: close\r\n\r\n" + archive);
+                socket->disconnectFromHost();
+            });
+        });
+
+        TengdenSimulatorProtocol protocol;
+        QString error;
+        QVERIFY2(protocol.configure(validConfig(), &error), qPrintable(error));
+        QVERIFY2(protocol.activate(activationContext(), &error),
+                 qPrintable(error));
+        QSignalSpy ready(&protocol,
+                         &DataRelay::IForwardProtocol::outboundReady);
+
+        auto hello = AgentProtocol::makeMessage(
+            QStringLiteral("hello"),
+            QJsonObject{
+                {"hostId", 3001},
+                {"agentInstanceId", "first-host"},
+                {"agentVersion", "0.6.0"},
+                {"hostname", "host"},
+                {"capabilities",
+                 QJsonArray{"launch-batch-v1", "cancel-v1", "status-v1"}}});
+        DataRelay::MessageEnvelope agentInput;
+        agentInput.payload
+            = AgentProtocol::frame(AgentProtocol::encodeMessage(hello));
+        agentInput.metadata = {{"sourcePeer", "peer-3001"}};
+        auto agentRoute
+            = routeContext("builtin.tcp", DataRelay::InvalidRequestHandle);
+        agentRoute.source = channel("agent-1", "builtin.tcp", "launch-agent");
+        protocol.process(agentInput, agentRoute);
+        QCOMPARE(ready.size(), 1);
+        ready.clear();
+
+        auto publish = validPublish();
+        auto planes = publish.value("planes").toArray();
+        auto second = planes.first().toObject();
+        second.insert("planeId", 1002);
+        second.insert("planeCode", "2");
+        auto seats = second.value("seats").toArray();
+        auto seat = seats.first().toObject();
+        auto hosts = seat.value("hosts").toArray();
+        auto host = hosts.first().toObject();
+        host.insert("id", 3002);
+        auto software = host.value("soft").toArray();
+        auto soft = software.first().toObject();
+        soft.insert("id", 4002);
+        software[0] = soft;
+        host.insert("soft", software);
+        hosts[0] = host;
+        seat.insert("hosts", hosts);
+        seats[0] = seat;
+        second.insert("seats", seats);
+        planes.append(second);
+        publish.insert("planes", planes);
+        auto scenario = publish.value("scenario").toObject();
+        scenario.insert("url",
+                        QStringLiteral("http://127.0.0.1:%1/scenario.zip")
+                            .arg(server.serverPort()));
+        publish.insert("scenario", scenario);
+
+        QVERIFY(protocol
+                    .process(httpRequest("/trainControl", publish),
+                             routeContext())
+                    .isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 3000);
+        const auto outputs = qvariant_cast<QList<DataRelay::ProtocolOutput>>(
+            ready.takeFirst().constFirst());
+        QCOMPARE(outputs.size(), 1);
+        QCOMPARE(outputs.first()
+                     .message.metadata.value("control.status")
+                     .toInt(),
+                 503);
+        QVERIFY(QString::fromUtf8(outputs.first().message.payload)
+                    .contains(QStringLiteral("3002")));
+    }
+
     void publishesDifferentTrainingsConcurrently()
     {
         QTcpServer server;

@@ -4,7 +4,8 @@
 #include <agent_control/agent_registry.hpp>
 #include <agent_protocol/frame_codec.hpp>
 #include <configuration/plugin_config.hpp>
-#include <core/multicast_encoder.hpp>
+#include <core/aircraft_encoder_registry.hpp>
+#include <core/control_request_router.hpp>
 #include <core/request_parser.hpp>
 #include <datarelay/plugin_api.hpp>
 #include <training/software_status_reporter.hpp>
@@ -55,7 +56,8 @@ private:
 
     PluginConfig m_config;
     RequestParser m_parser;
-    MulticastEncoder m_encoder;
+    ControlRequestRouter m_requestRouter;
+    AircraftEncoderRegistry m_encoders;
     TrainingManager m_training;
     AgentRegistry m_agents;
     SoftwareStatusReporter m_statusReporter;

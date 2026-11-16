@@ -6,6 +6,18 @@
 
 namespace TengdenSimulator {
 
+enum class ControlRequestKind
+{
+    TrainControl,
+    RestartSoftware,
+    Weather,
+    Emi,
+    TagControl,
+    VirtualTroops,
+    TimeControl,
+    Emergency
+};
+
 struct TrainControlRequest
 {
     qint64 trainId = 0;
@@ -62,6 +74,7 @@ struct EmergencyRequest
 {
     qint64 trainId = 0;
     qint64 guid = 0;
+    qint64 airplaneId = 0;
     int state = 0;
     QJsonObject source;
 };
@@ -77,5 +90,6 @@ using ControlRequest = std::variant<TrainControlRequest,
 
 QString requestTypeName(const ControlRequest& request);
 qint64 requestTrainId(const ControlRequest& request);
+ControlRequestKind requestKind(const ControlRequest& request);
 
 }  // namespace TengdenSimulator

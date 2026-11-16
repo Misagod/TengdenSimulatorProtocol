@@ -20,6 +20,8 @@ struct LaunchTask
 
 struct HostLaunchBatch
 {
+    qint64 planeId = 0;
+    AircraftCode aircraft;
     qint64 hostId = 0;
     QList<LaunchTask> tasks;
 };
@@ -27,13 +29,10 @@ struct HostLaunchBatch
 struct LaunchPlan
 {
     qint64 trainId = 0;
-    qint64 planeId = 0;
-    AircraftCode aircraft;
     QMap<qint64, HostLaunchBatch> hosts;
 };
 
 bool buildLaunchPlan(const QJsonObject& publish,
-                     const AircraftCode& configuredAircraft,
                      LaunchPlan* plan,
                      QString* error);
 

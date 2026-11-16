@@ -17,6 +17,12 @@ struct AircraftCode
     }
 };
 
+inline size_t qHash(const AircraftCode& value, size_t seed = 0) noexcept
+{
+    const auto combined = (quint64(value.typeCode) << 32) | value.planeCode;
+    return ::qHash(combined, seed);
+}
+
 inline bool parseHexCode(QString value, quint32* output)
 {
     value = value.trimmed();
@@ -50,7 +56,6 @@ struct ResolvedScenario
 {
     QUrl url;
     QList<ScenarioAirplane> airplanes;
-    ScenarioAirplane selectedAirplane;
 };
 
 enum class ScenarioResolveErrorKind
@@ -59,7 +64,6 @@ enum class ScenarioResolveErrorKind
     TooLarge,
     Archive,
     Xml,
-    Selection,
     Network,
     Timeout
 };
@@ -75,14 +79,6 @@ struct ScenarioResolveResult
 {
     std::optional<ResolvedScenario> scenario;
     std::optional<ScenarioResolveError> error;
-};
-
-struct ActiveTraining
-{
-    qint64 trainId = 0;
-    qint64 scenarioId = 0;
-    QUrl scenarioUrl;
-    ScenarioAirplane airplane;
 };
 
 }  // namespace TengdenSimulator

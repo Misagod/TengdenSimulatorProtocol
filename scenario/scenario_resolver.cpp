@@ -130,11 +130,6 @@ void ScenarioResolver::finish()
     scenario.url = m_pending->url;
     if (!parseScenarioAirplanes(xml, &scenario.airplanes, &detail))
         return deliverError(ScenarioResolveErrorKind::Xml, 422, detail);
-    if (!selectScenarioAirplane(scenario.airplanes,
-                               m_config.aircraft,
-                               &scenario.selectedAirplane,
-                               &detail))
-        return deliverError(ScenarioResolveErrorKind::Selection, 422, detail);
 
     auto callback = std::move(m_pending->callback);
     reply->deleteLater();

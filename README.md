@@ -3,22 +3,19 @@
 This repository builds the bidirectional DataRelay plugin
 `builtin.tengden-simulator` and the Windows console application
 `tengden_launch_agent.exe`. The plugin validates training-control requests,
-resolves the selected scenario aircraft, coordinates software startup on every
-participating host, and only then publishes the simulator multicast message.
+builds a catalog of every participating aircraft, coordinates software startup
+on every participating host, and routes later commands to the correct aircraft.
 
 The Tengden multicast wire format has not yet been supplied. Training start
 and end still coordinate Agents without emitting simulator datagrams; other
-simulator-control messages return HTTP 501. The remaining wire-format work is
-isolated in `core/multicast_encoder.cpp`.
+simulator-control messages return HTTP 501 until an encoder is registered for
+the target aircraft type. The remaining wire-format work is isolated behind
+the `IAircraftMessageEncoder` interface and `AircraftEncoderRegistry`.
 
 ## Protocol configuration
 
-Each plugin instance controls one aircraft identity:
-
 ```json
 {
-  "typeCode": "0X7696",
-  "planeCode": "0X1",
   "downloadTimeoutMs": 10000,
   "maxScenarioArchiveBytes": 67108864,
   "maxScenarioXmlBytes": 4194304,
@@ -33,15 +30,30 @@ Each plugin instance controls one aircraft identity:
 
 For a `state=1` publication, `scenario.url` must be an absolute HTTP or HTTPS
 URL. The plugin downloads the ZIP, locates the unique `scenario.xml`, and
-requires exactly one scenario `<airplane>` and exactly one request `planes[]`
-entry to match the configured hexadecimal `typeCode + planeCode`. Prefixes,
-case, and leading zeroes do not affect matching.
+builds a complete aircraft catalog. Every request `planes[]` entry must match
+exactly one scenario `<airplane>` by hexadecimal `typeCode + planeCode`.
+Published plane IDs and combined aircraft codes must be unique. Prefixes, case,
+and leading zeroes do not affect matching; extra non-participating scenario
+aircraft are allowed.
 
-Only the matched plane's `seats[].hosts[].soft[]` entries become launch tasks.
-Other planes and `engineSeat` are excluded. Tasks are grouped into one batch
-per host. Every host must have a live Agent session and every Agent must accept
-its full batch before simulator UDP output is released. Rejection or timeout
-cancels already accepted batches and rolls the publication back.
+All participating planes' `seats[].hosts[].soft[]` entries become launch tasks;
+`engineSeat` remains excluded. Tasks are grouped into one batch per host. A
+host ID may not be shared by two planes because Agent protocol v1 carries the
+aircraft identity at batch level. Every host must have a live Agent session and
+every Agent must accept its full batch before publication succeeds. Rejection
+or timeout cancels already accepted batches and rolls the publication back.
+
+Commands carrying `airplaneId` are routed to that exact plane in the active
+training. Weather, interference, tag, virtual-troop, time and ordinary training
+control commands are broadcast to all participating aircraft. Encoding is
+atomic: if any target lacks an encoder or rejects the command, no simulator
+datagram is emitted. Successful datagrams include `trainId`, `planeId`,
+`typeCode` and `planeCode` in DataRelay metadata.
+
+Version 0.6.0 removes the old plugin-level `typeCode` and `planeCode`
+configuration fields. Remove them from existing rule configurations before
+upgrading; aircraft identity now comes exclusively from the publication and
+scenario catalog.
 
 One Protocol instance can maintain multiple trainings concurrently. State,
 scenario downloads, Agent coordination and software reporting are isolated by
@@ -142,7 +154,8 @@ ctest --preset windows-msvc-debug
 cmake --install build/windows-msvc-release --prefix "$PWD/package"
 ```
 
-The plugin and Agent version is `0.5.0`. An accepted training `state=5`
+The plugin and Agent version is `0.6.0`. The Agent TCP framing protocol remains
+version 1. An accepted training `state=5`
 request cancels every launch command recorded for the active training and only
 completes after all online Agents acknowledge that their managed processes
 have stopped. Software restart commands remain reserved for a later extension

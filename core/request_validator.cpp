@@ -630,16 +630,21 @@ bool parseEmergency(const QJsonObject& object,
 {
     qint64 guid = 0;
     qint64 trainId = 0;
+    qint64 airplaneId = 0;
     qint64 state = 0;
     if (!requiredInteger(object, "guid", &guid, detail, 0)
         || !requiredInteger(object, "trainId", &trainId, detail, 0)
-        || !requiredInteger(object, "airplaneId", nullptr, detail, 0)
+        || !requiredInteger(object, "airplaneId", &airplaneId, detail, 0)
         || !requiredString(object, "name", nullptr, detail)
         || !requiredString(object, "code", nullptr, detail)
         || !requiredInteger(object, "state", &state, detail, 0, 1)
         || !optionalString(object, "userName", detail))
         return false;
-    *request = EmergencyRequest{trainId, guid, int(state), object};
+    *request = EmergencyRequest{trainId,
+                                guid,
+                                airplaneId,
+                                int(state),
+                                object};
     return true;
 }
 
@@ -674,6 +679,30 @@ qint64 requestTrainId(const ControlRequest& request)
     return std::visit(
         [](const auto& value) {
             return value.trainId;
+        },
+        request);
+}
+
+ControlRequestKind requestKind(const ControlRequest& request)
+{
+    return std::visit(
+        [](const auto& value) {
+            using T = std::decay_t<decltype(value)>;
+            if constexpr (std::is_same_v<T, TrainControlRequest>)
+                return ControlRequestKind::TrainControl;
+            if constexpr (std::is_same_v<T, RestartSoftwareRequest>)
+                return ControlRequestKind::RestartSoftware;
+            if constexpr (std::is_same_v<T, WeatherRequest>)
+                return ControlRequestKind::Weather;
+            if constexpr (std::is_same_v<T, EmiRequest>)
+                return ControlRequestKind::Emi;
+            if constexpr (std::is_same_v<T, TagControlRequest>)
+                return ControlRequestKind::TagControl;
+            if constexpr (std::is_same_v<T, VirtualTroopsRequest>)
+                return ControlRequestKind::VirtualTroops;
+            if constexpr (std::is_same_v<T, TimeControlRequest>)
+                return ControlRequestKind::TimeControl;
+            return ControlRequestKind::Emergency;
         },
         request);
 }

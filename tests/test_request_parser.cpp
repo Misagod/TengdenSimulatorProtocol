@@ -51,6 +51,8 @@ private slots:
                  qPrintable(error.message));
         QCOMPARE(requestTypeName(request), type);
         QCOMPARE(requestTrainId(request), 123);
+        if (const auto* emergency = std::get_if<EmergencyRequest>(&request))
+            QCOMPARE(emergency->airplaneId, qint64(1001));
     }
 
     void acceptsTrainVariants()

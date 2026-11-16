@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    project(DataRelayTengdenSimulatorProtocol VERSION 0.5.0 LANGUAGES CXX)
+    project(DataRelayTengdenSimulatorProtocol VERSION 0.6.0 LANGUAGES CXX)
 endif()
 
 set(CMAKE_CXX_STANDARD 17)
@@ -82,6 +82,8 @@ add_library(tengden_simulator_protocol_core STATIC
     scenario/scenario_resolver.cpp
     training/training_manager.hpp
     training/training_manager.cpp
+    training/training_aircraft.hpp
+    training/training_aircraft.cpp
     training/training_context.hpp
     training/training_context.cpp
     training/software_status_reporter.hpp
@@ -95,14 +97,16 @@ add_library(tengden_simulator_protocol_core STATIC
     agent_control/stop_coordinator.hpp
     agent_control/stop_coordinator.cpp
     core/control_request.hpp
+    core/control_request_router.hpp
+    core/control_request_router.cpp
     core/request_parser.hpp
     core/request_parser.cpp
     core/request_validator.hpp
     core/request_validator.cpp
     core/response_factory.hpp
     core/response_factory.cpp
-    core/multicast_encoder.hpp
-    core/multicast_encoder.cpp)
+    core/aircraft_encoder_registry.hpp
+    core/aircraft_encoder_registry.cpp)
 target_include_directories(tengden_simulator_protocol_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(tengden_simulator_protocol_core PUBLIC
@@ -226,6 +230,8 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             tests/test_scenario_parser.cpp)
         tengden_add_test(tengden_training_manager_tests
             tests/test_training_manager.cpp)
+        tengden_add_test(tengden_aircraft_routing_tests
+            tests/test_aircraft_routing.cpp)
         tengden_add_test(tengden_software_status_reporter_tests
             tests/test_software_status_reporter.cpp)
         tengden_add_test(tengden_protocol_tests

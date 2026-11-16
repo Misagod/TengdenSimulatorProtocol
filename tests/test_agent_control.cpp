@@ -16,22 +16,35 @@ class AgentControlTest final : public QObject
 {
     Q_OBJECT
 private slots:
-    void groupsMatchingPlaneByHost()
+    void groupsAllPlanesByHost()
     {
         auto publish = validPublish();
         auto planes = publish.value("planes").toArray();
         auto other = planes.first().toObject();
         other.insert("planeId", 1002);
         other.insert("planeCode", "2");
+        auto seats = other.value("seats").toArray();
+        auto seat = seats.first().toObject();
+        auto hosts = seat.value("hosts").toArray();
+        auto host = hosts.first().toObject();
+        host.insert("id", 3002);
+        auto software = host.value("soft").toArray();
+        auto soft = software.first().toObject();
+        soft.insert("id", 4002);
+        software[0] = soft;
+        host.insert("soft", software);
+        hosts[0] = host;
+        seat.insert("hosts", hosts);
+        seats[0] = seat;
+        other.insert("seats", seats);
         planes.append(other);
         publish.insert("planes", planes);
         LaunchPlan plan;
         QString error;
-        QVERIFY2(
-            buildLaunchPlan(publish, AircraftCode{0x7696, 1}, &plan, &error),
-            qPrintable(error));
-        QCOMPARE(plan.planeId, 1001);
-        QCOMPARE(plan.hosts.size(), 1);
+        QVERIFY2(buildLaunchPlan(publish, &plan, &error), qPrintable(error));
+        QCOMPARE(plan.hosts.size(), 2);
+        QCOMPARE(plan.hosts.value(3001).planeId, qint64(1001));
+        QCOMPARE(plan.hosts.value(3002).planeId, qint64(1002));
         QCOMPARE(plan.hosts.value(3001).tasks.size(), 1);
         QCOMPARE(plan.hosts.value(3001).tasks.first().seatId, 2001);
     }
@@ -48,9 +61,23 @@ private slots:
         publish.insert("planes", planes);
         LaunchPlan plan;
         QString error;
-        QVERIFY(
-            !buildLaunchPlan(publish, AircraftCode{0x7696, 1}, &plan, &error));
+        QVERIFY(!buildLaunchPlan(publish, &plan, &error));
         QVERIFY(error.contains(QStringLiteral("Duplicate")));
+    }
+
+    void rejectsHostSharedByPlanes()
+    {
+        auto publish = validPublish();
+        auto planes = publish.value("planes").toArray();
+        auto other = planes.first().toObject();
+        other.insert("planeId", 1002);
+        other.insert("planeCode", "2");
+        planes.append(other);
+        publish.insert("planes", planes);
+        LaunchPlan plan;
+        QString error;
+        QVERIFY(!buildLaunchPlan(publish, &plan, &error));
+        QVERIFY(error.contains(QStringLiteral("multiple planes")));
     }
 
     void handshakeReplacesOldSessionAndChecksSequence()
@@ -89,11 +116,12 @@ private slots:
         const auto session = registerAgent(registry, 3001, "peer-1");
         LaunchPlan plan;
         plan.trainId = 123;
-        plan.planeId = 1001;
-        plan.aircraft = {0x7696, 1};
         plan.hosts.insert(
             3001,
-            HostLaunchBatch{3001, {{2001, 4001, "soft", "x.exe", "", "0"}}});
+            HostLaunchBatch{1001,
+                            {0x7696, 1},
+                            3001,
+                            {{2001, 4001, "soft", "x.exe", "", "0"}}});
         LaunchCoordinator coordinator;
         coordinator.configure(500, 20, 1024 * 1024);
         QList<Message> sent;
@@ -155,14 +183,18 @@ private slots:
         const auto session2 = registerAgent(registry, 3002, "peer-2");
         LaunchPlan plan;
         plan.trainId = 123;
-        plan.planeId = 1001;
-        plan.aircraft = {0x7696, 1};
         plan.hosts.insert(
             3001,
-            HostLaunchBatch{3001, {{1, 11, "a", "a.exe", "", "0"}}});
+            HostLaunchBatch{1001,
+                            {0x7696, 1},
+                            3001,
+                            {{1, 11, "a", "a.exe", "", "0"}}});
         plan.hosts.insert(
             3002,
-            HostLaunchBatch{3002, {{2, 22, "b", "b.exe", "", "0"}}});
+            HostLaunchBatch{1002,
+                            {0x7696, 2},
+                            3002,
+                            {{2, 22, "b", "b.exe", "", "0"}}});
         LaunchCoordinator coordinator;
         QList<QPair<QString, Message>> sent;
         std::optional<LaunchCoordinationResult> result;

@@ -29,7 +29,7 @@ public:
     {
         return {QStringLiteral("builtin.tengden-simulator"),
                 tr("Tengden Simulator Protocol"),
-                QStringLiteral("0.5.0"),
+                QStringLiteral("0.6.0"),
                 tr("Bridge training-control HTTP requests to the Tengden "
                    "simulator multicast protocol")};
     }
@@ -42,9 +42,7 @@ public:
         return {
             {"type", "object"},
             {"uiOrder",
-             QJsonArray{"typeCode",
-                        "planeCode",
-                        "downloadTimeoutMs",
+             QJsonArray{"downloadTimeoutMs",
                         "maxScenarioArchiveBytes",
                         "maxScenarioXmlBytes",
                         "agentAckTimeoutMs",
@@ -55,12 +53,6 @@ public:
                         "maxConcurrentTrainings"}},
             {"properties",
              QJsonObject{
-                 {"typeCode",
-                  QJsonObject{{"type", "string"},
-                              {"title", tr("Aircraft type code (hex)")}}},
-                 {"planeCode",
-                  QJsonObject{{"type", "string"},
-                              {"title", tr("Aircraft plane code (hex)")}}},
                  {"downloadTimeoutMs",
                   QJsonObject{{"type", "integer"},
                               {"minimum", 1000},
@@ -114,7 +106,6 @@ public:
                               {"maximum", 256},
                               {"default", 16},
                               {"title", tr("Maximum concurrent trainings")}}}}},
-            {"required", QJsonArray{"typeCode", "planeCode"}},
             {"additionalProperties", false}};
     }
     IForwardProtocol* create(LoggerPtr logger,

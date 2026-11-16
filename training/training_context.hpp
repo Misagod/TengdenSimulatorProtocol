@@ -5,10 +5,10 @@
 #include <agent_control/stop_coordinator.hpp>
 #include <configuration/plugin_config.hpp>
 #include <core/control_request.hpp>
-#include <core/multicast_encoder.hpp>
 #include <datarelay/types.hpp>
 #include <optional>
 #include <scenario/scenario_resolver.hpp>
+#include <training/training_aircraft.hpp>
 
 namespace TengdenSimulator {
 
@@ -20,7 +20,6 @@ struct PendingPublish
         = DataRelay::InvalidRequestHandle;
     QString targetChannelId;
     bool canRespond = false;
-    EncodeResult encoded;
     ActiveTraining active;
     LaunchPlan launchPlan;
 };
@@ -33,7 +32,6 @@ struct PendingStop
         = DataRelay::InvalidRequestHandle;
     QString targetChannelId;
     bool canRespond = false;
-    EncodeResult encoded;
 };
 
 class TrainingContext final : public QObject
@@ -52,6 +50,7 @@ public:
     StopCoordinator stopCoordinator;
     std::optional<PendingPublish> pendingPublish;
     std::optional<PendingStop> pendingStop;
+    LaunchPlan launchPlan;
     QList<ActiveAgentLaunch> activeAgentLaunches;
 };
 

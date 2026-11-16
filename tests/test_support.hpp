@@ -11,9 +11,7 @@ namespace TestSupport {
 
 inline QJsonObject validConfig()
 {
-    return {{"typeCode", "0X7696"},
-            {"planeCode", "0X1"},
-            {"downloadTimeoutMs", 2000},
+    return {{"downloadTimeoutMs", 2000},
             {"maxScenarioArchiveBytes", 1024 * 1024},
             {"maxScenarioXmlBytes", 256 * 1024}};
 }

@@ -46,7 +46,7 @@ void SoftwareStatusReporter::addTraining(
             {
                 SoftwareStatusTarget target;
                 target.trainId = plan.trainId;
-                target.planeId = plan.planeId;
+                target.planeId = host->planeId;
                 target.hostId = host->hostId;
                 target.seatId = task.seatId;
                 target.softwareId = task.softwareId;
