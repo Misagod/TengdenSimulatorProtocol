@@ -69,44 +69,47 @@ set_target_properties(tengden_launch_agent_protocol PROPERTIES
     POSITION_INDEPENDENT_CODE ON)
 
 add_library(tengden_simulator_protocol_core STATIC
-    tengden_simulator_protocol.hpp
-    tengden_simulator_protocol.cpp
-    configuration/plugin_config.hpp
-    configuration/plugin_config.cpp
-    scenario/scenario_types.hpp
-    scenario/zip_archive_reader.hpp
-    scenario/zip_archive_reader.cpp
-    scenario/scenario_parser.hpp
-    scenario/scenario_parser.cpp
-    scenario/scenario_resolver.hpp
-    scenario/scenario_resolver.cpp
-    training/training_manager.hpp
-    training/training_manager.cpp
-    training/training_aircraft.hpp
-    training/training_aircraft.cpp
-    training/training_context.hpp
-    training/training_context.cpp
-    training/software_status_reporter.hpp
-    training/software_status_reporter.cpp
-    agent_control/agent_registry.hpp
     agent_control/agent_registry.cpp
-    agent_control/launch_plan.hpp
-    agent_control/launch_plan.cpp
-    agent_control/launch_coordinator.hpp
+    agent_control/agent_registry.hpp
     agent_control/launch_coordinator.cpp
-    agent_control/stop_coordinator.hpp
+    agent_control/launch_coordinator.hpp
+    agent_control/launch_plan.cpp
+    agent_control/launch_plan.hpp
     agent_control/stop_coordinator.cpp
-    core/control_request.hpp
-    core/control_request_router.hpp
-    core/control_request_router.cpp
-    core/request_parser.hpp
-    core/request_parser.cpp
-    core/request_validator.hpp
-    core/request_validator.cpp
-    core/response_factory.hpp
-    core/response_factory.cpp
+    agent_control/stop_coordinator.hpp
+    aircraft/ckt0/ckt0_message_encoder.hpp
+    aircraft/ckt0/protocol_def/FlowControl.h
+    configuration/plugin_config.cpp
+    configuration/plugin_config.hpp
+    core/aircraft_encoder_registry.cpp
     core/aircraft_encoder_registry.hpp
-    core/aircraft_encoder_registry.cpp)
+    core/control_request_router.cpp
+    core/control_request_router.hpp
+    core/control_request.hpp
+    core/request_parser.cpp
+    core/request_parser.hpp
+    core/request_validator.cpp
+    core/request_validator.hpp
+    core/response_factory.cpp
+    core/response_factory.hpp
+    scenario/scenario_parser.cpp
+    scenario/scenario_parser.hpp
+    scenario/scenario_resolver.cpp
+    scenario/scenario_resolver.hpp
+    scenario/scenario_types.hpp
+    scenario/zip_archive_reader.cpp
+    scenario/zip_archive_reader.hpp
+    tengden_simulator_protocol.cpp
+    tengden_simulator_protocol.hpp
+    training/software_status_reporter.cpp
+    training/software_status_reporter.hpp
+    training/training_aircraft.cpp
+    training/training_aircraft.hpp
+    training/training_context.cpp
+    training/training_context.hpp
+    training/training_manager.cpp
+    training/training_manager.hpp
+)
 target_include_directories(tengden_simulator_protocol_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(tengden_simulator_protocol_core PUBLIC
@@ -117,8 +120,8 @@ set_target_properties(tengden_simulator_protocol_core PROPERTIES
 
 if(MSVC)
     foreach(target
-            tengden_launch_agent_protocol
-            tengden_simulator_protocol_core)
+        tengden_launch_agent_protocol
+        tengden_simulator_protocol_core)
         target_compile_options(${target} PRIVATE
             $<$<CONFIG:Debug>:/Zi>)
     endforeach()
@@ -167,9 +170,9 @@ endif()
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set_target_properties(tengden_simulator_protocol PROPERTIES
         LIBRARY_OUTPUT_DIRECTORY
-            "$<1:${CMAKE_BINARY_DIR}/${DATARELAY_PLUGIN_INSTALL_DIR}>"
+        "$<1:${CMAKE_BINARY_DIR}/${DATARELAY_PLUGIN_INSTALL_DIR}>"
         RUNTIME_OUTPUT_DIRECTORY
-            "$<1:${CMAKE_BINARY_DIR}/${DATARELAY_PLUGIN_INSTALL_DIR}>")
+        "$<1:${CMAKE_BINARY_DIR}/${DATARELAY_PLUGIN_INSTALL_DIR}>")
 endif()
 
 get_target_property(DATARELAY_SDK_IS_IMPORTED DataRelay::Sdk IMPORTED)
@@ -179,20 +182,20 @@ if(DATARELAY_SDK_IS_IMPORTED)
             "${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_BINDIR}")
         add_custom_command(TARGET tengden_simulator_protocol POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory
-                "${DATARELAY_SDK_BUILD_RUNTIME_DIR}"
+            "${DATARELAY_SDK_BUILD_RUNTIME_DIR}"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE:DataRelay::Sdk>"
-                "${DATARELAY_SDK_BUILD_RUNTIME_DIR}"
+            "$<TARGET_FILE:DataRelay::Sdk>"
+            "${DATARELAY_SDK_BUILD_RUNTIME_DIR}"
             VERBATIM)
     else()
         set(DATARELAY_SDK_BUILD_RUNTIME_DIR
             "${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR}")
         add_custom_command(TARGET tengden_simulator_protocol POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory
-                "${DATARELAY_SDK_BUILD_RUNTIME_DIR}"
+            "${DATARELAY_SDK_BUILD_RUNTIME_DIR}"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE:DataRelay::Sdk>"
-                "${DATARELAY_SDK_BUILD_RUNTIME_DIR}/$<TARGET_SONAME_FILE_NAME:DataRelay::Sdk>"
+            "$<TARGET_FILE:DataRelay::Sdk>"
+            "${DATARELAY_SDK_BUILD_RUNTIME_DIR}/$<TARGET_SONAME_FILE_NAME:DataRelay::Sdk>"
             VERBATIM)
     endif()
     install(IMPORTED_RUNTIME_ARTIFACTS DataRelay::Sdk
@@ -217,7 +220,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                 TIMEOUT 30
                 ENVIRONMENT "QT_FATAL_WARNINGS=0"
                 ENVIRONMENT_MODIFICATION
-                    "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
         endfunction()
 
         tengden_add_test(tengden_request_parser_tests
@@ -252,7 +255,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                 TIMEOUT 30
                 ENVIRONMENT "QT_FATAL_WARNINGS=0"
                 ENVIRONMENT_MODIFICATION
-                    "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
             qt_add_executable(tengden_agent_runtime_tests
                 tests/test_agent_runtime.cpp)
             target_link_libraries(tengden_agent_runtime_tests PRIVATE
@@ -264,7 +267,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                 TIMEOUT 30
                 ENVIRONMENT "QT_FATAL_WARNINGS=0"
                 ENVIRONMENT_MODIFICATION
-                    "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
         endif()
     endif()
 endif()
