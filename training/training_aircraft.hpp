@@ -1,10 +1,10 @@
 #pragma once
 
 #include <QHash>
-#include <QJsonObject>
 #include <QList>
 #include <QString>
 #include <QUrl>
+#include <core/control_request.hpp>
 #include <scenario/scenario_types.hpp>
 
 namespace TengdenSimulator {
@@ -27,7 +27,7 @@ public:
 
 private:
     friend bool buildTrainingAircraftCatalog(
-        const QJsonObject& publish,
+        const TrainControlRequest& publish,
         const QList<ScenarioAirplane>& scenarioAirplanes,
         TrainingAircraftCatalog* catalog,
         QString* error);
@@ -38,7 +38,7 @@ private:
 };
 
 bool buildTrainingAircraftCatalog(
-    const QJsonObject& publish,
+    const TrainControlRequest& publish,
     const QList<ScenarioAirplane>& scenarioAirplanes,
     TrainingAircraftCatalog* catalog,
     QString* error);

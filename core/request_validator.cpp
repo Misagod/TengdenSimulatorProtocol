@@ -305,7 +305,9 @@ bool validateSeat(const QJsonObject& seat, bool engineSeat, QString* detail)
     return true;
 }
 
-bool validatePlane(const QJsonValue& value, QString* detail)
+bool validatePlane(const QJsonValue& value,
+                   PublishedAircraft* aircraft,
+                   QString* detail)
 {
     if (!value.isObject())
     {
@@ -314,13 +316,32 @@ bool validatePlane(const QJsonValue& value, QString* detail)
         return false;
     }
     const auto plane = value.toObject();
+    qint64 planeId = 0;
+    QString typeCode;
+    QString planeCode;
+    QString name;
     QJsonArray seats;
-    if (!requiredInteger(plane, "planeId", nullptr, detail, 0)
-        || !requiredString(plane, "typeCode", nullptr, detail)
-        || !requiredString(plane, "planeCode", nullptr, detail)
-        || !requiredString(plane, "name", nullptr, detail)
+    if (!requiredInteger(plane, "planeId", &planeId, detail, 0)
+        || !requiredString(plane, "typeCode", &typeCode, detail)
+        || !requiredString(plane, "planeCode", &planeCode, detail)
+        || !requiredString(plane, "name", &name, detail)
         || !requiredArray(plane, "seats", &seats, detail))
         return false;
+    AircraftCode code;
+    if (!parseHexCode(typeCode, &code.typeCode))
+    {
+        if (detail)
+            *detail = QStringLiteral(
+                "typeCode must be a 32-bit hexadecimal string");
+        return false;
+    }
+    if (!parseHexCode(planeCode, &code.planeCode))
+    {
+        if (detail)
+            *detail = QStringLiteral(
+                "planeCode must be a 32-bit hexadecimal string");
+        return false;
+    }
     for (const auto& seatValue : seats)
     {
         if (!seatValue.isObject())
@@ -332,6 +353,8 @@ bool validatePlane(const QJsonValue& value, QString* detail)
         if (!validateSeat(seatValue.toObject(), false, detail))
             return false;
     }
+    if (aircraft)
+        *aircraft = PublishedAircraft{planeId, std::move(name), code};
     return true;
 }
 
@@ -360,6 +383,7 @@ bool validateEvalInfo(const QJsonObject& object, QString* detail)
 bool validateOptionalTrainObjects(const QJsonObject& object,
                                   bool requirePublishObjects,
                                   bool requireEndObjects,
+                                  QList<PublishedAircraft>* aircraft,
                                   QString* detail)
 {
     QJsonObject subject;
@@ -379,9 +403,15 @@ bool validateOptionalTrainObjects(const QJsonObject& object,
     if ((requireCommon || object.contains("planes"))
         && !requiredArray(object, "planes", &planes, detail))
         return false;
+    QList<PublishedAircraft> parsedAircraft;
+    parsedAircraft.reserve(planes.size());
     for (const auto& plane : planes)
-        if (!validatePlane(plane, detail))
+    {
+        PublishedAircraft parsed;
+        if (!validatePlane(plane, &parsed, detail))
             return false;
+        parsedAircraft.append(std::move(parsed));
+    }
 
     if ((requirePublishObjects || object.contains("engineSeat"))
         && (!requiredObject(object, "engineSeat", &engineSeat, detail)
@@ -395,6 +425,8 @@ bool validateOptionalTrainObjects(const QJsonObject& object,
             || !validateEvalInfo(evalInfo, detail))
             return false;
     }
+    if (aircraft)
+        *aircraft = std::move(parsedAircraft);
     return true;
 }
 
@@ -483,9 +515,17 @@ bool parseTrainControl(const QJsonObject& object,
                 "5");
         return false;
     }
-    if (!validateOptionalTrainObjects(object, state == 1, state == 5, detail))
+    QList<PublishedAircraft> aircraft;
+    if (!validateOptionalTrainObjects(object,
+                                      state == 1,
+                                      state == 5,
+                                      &aircraft,
+                                      detail))
         return false;
-    *request = TrainControlRequest{trainId, int(state), object};
+    *request = TrainControlRequest{trainId,
+                                   int(state),
+                                   std::move(aircraft),
+                                   object};
     return true;
 }
 

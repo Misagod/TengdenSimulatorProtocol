@@ -1,7 +1,9 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QList>
 #include <QString>
+#include <core/aircraft_code.hpp>
 #include <variant>
 
 namespace TengdenSimulator {
@@ -18,10 +20,18 @@ enum class ControlRequestKind
     Emergency
 };
 
+struct PublishedAircraft
+{
+    qint64 planeId = 0;
+    QString name;
+    AircraftCode code;
+};
+
 struct TrainControlRequest
 {
     qint64 trainId = 0;
     int state = 0;
+    QList<PublishedAircraft> aircraft;
     QJsonObject source;
 };
 

@@ -1,10 +1,9 @@
 #pragma once
 
-#include <QJsonObject>
 #include <QList>
 #include <QMap>
 #include <QString>
-#include <scenario/scenario_types.hpp>
+#include <core/control_request.hpp>
 
 namespace TengdenSimulator {
 
@@ -32,7 +31,7 @@ struct LaunchPlan
     QMap<qint64, HostLaunchBatch> hosts;
 };
 
-bool buildLaunchPlan(const QJsonObject& publish,
+bool buildLaunchPlan(const TrainControlRequest& publish,
                      LaunchPlan* plan,
                      QString* error);
 

@@ -96,6 +96,7 @@ add_library(tengden_simulator_protocol_core STATIC
     configuration/plugin_config.hpp
     core/aircraft_encoder_registry.cpp
     core/aircraft_encoder_registry.hpp
+    core/aircraft_code.hpp
     core/control_request_router.cpp
     core/control_request_router.hpp
     core/control_request.hpp

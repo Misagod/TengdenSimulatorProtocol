@@ -1,4 +1,3 @@
-#include <QJsonArray>
 #include <training/training_aircraft.hpp>
 
 namespace TengdenSimulator {
@@ -28,7 +27,7 @@ bool TrainingAircraftCatalog::isEmpty() const noexcept
 }
 
 bool buildTrainingAircraftCatalog(
-    const QJsonObject& publish,
+    const TrainControlRequest& publish,
     const QList<ScenarioAirplane>& scenarioAirplanes,
     TrainingAircraftCatalog* catalog,
     QString* error)
@@ -40,8 +39,7 @@ bool buildTrainingAircraftCatalog(
         return false;
     }
 
-    const auto planes = publish.value("planes").toArray();
-    if (planes.isEmpty())
+    if (publish.aircraft.isEmpty())
     {
         if (error)
             *error = QStringLiteral("planes must contain at least one aircraft");
@@ -53,62 +51,47 @@ bool buildTrainingAircraftCatalog(
         scenarioByCode[airplane.code].append(&airplane);
 
     TrainingAircraftCatalog parsed;
-    parsed.m_aircraft.reserve(planes.size());
-    for (const auto& value : planes)
+    parsed.m_aircraft.reserve(publish.aircraft.size());
+    for (const auto& aircraft : publish.aircraft)
     {
-        const auto plane = value.toObject();
-        const auto planeId = qint64(plane.value("planeId").toDouble(-1));
-        AircraftCode code;
-        if (planeId < 0
-            || !parseHexCode(plane.value("typeCode").toString(),
-                             &code.typeCode)
-            || !parseHexCode(plane.value("planeCode").toString(),
-                             &code.planeCode))
-        {
-            if (error)
-                *error = QStringLiteral(
-                    "Every published plane must contain a valid planeId, "
-                    "typeCode and planeCode");
-            return false;
-        }
-        if (parsed.m_byPlaneId.contains(planeId))
+        if (parsed.m_byPlaneId.contains(aircraft.planeId))
         {
             if (error)
                 *error = QStringLiteral("Duplicate planeId in training: %1")
-                             .arg(planeId);
+                             .arg(aircraft.planeId);
             return false;
         }
-        if (parsed.m_byCode.contains(code))
+        if (parsed.m_byCode.contains(aircraft.code))
         {
             if (error)
                 *error = QStringLiteral(
                              "Duplicate typeCode + planeCode in training: %1 + %2")
-                             .arg(normalizedHexCode(code.typeCode),
-                                  normalizedHexCode(code.planeCode));
+                             .arg(normalizedHexCode(aircraft.code.typeCode),
+                                  normalizedHexCode(aircraft.code.planeCode));
             return false;
         }
 
-        const auto matches = scenarioByCode.value(code);
+        const auto matches = scenarioByCode.value(aircraft.code);
         if (matches.size() != 1)
         {
             if (error)
                 *error = matches.isEmpty()
                              ? QStringLiteral(
                                    "Published plane %1 is missing from scenario.xml")
-                                   .arg(planeId)
+                                   .arg(aircraft.planeId)
                              : QStringLiteral(
                                    "Published plane %1 occurs multiple times in scenario.xml")
-                                   .arg(planeId);
+                                   .arg(aircraft.planeId);
             return false;
         }
 
         const auto index = parsed.m_aircraft.size();
-        parsed.m_aircraft.append({planeId,
-                                  plane.value("name").toString(),
-                                  code,
+        parsed.m_aircraft.append({aircraft.planeId,
+                                  aircraft.name,
+                                  aircraft.code,
                                   *matches.constFirst()});
-        parsed.m_byPlaneId.insert(planeId, index);
-        parsed.m_byCode.insert(code, index);
+        parsed.m_byPlaneId.insert(aircraft.planeId, index);
+        parsed.m_byCode.insert(aircraft.code, index);
     }
 
     *catalog = std::move(parsed);

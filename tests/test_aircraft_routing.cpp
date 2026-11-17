@@ -2,6 +2,7 @@
 #include <core/aircraft_encoder_registry.hpp>
 #include <core/control_request_router.hpp>
 #include <core/control_status.hpp>
+#include <core/request_validator.hpp>
 #include <tests/test_support.hpp>
 #include <training/training_aircraft.hpp>
 
@@ -9,6 +10,19 @@ using namespace TengdenSimulator;
 using namespace TestSupport;
 
 namespace {
+
+TrainControlRequest parsedPublish(const QJsonObject& publish)
+{
+    ControlRequest request;
+    QString error;
+    const auto valid
+        = validateRequest(QStringLiteral("/trainControl"),
+                          publish,
+                          &request,
+                          &error);
+    Q_ASSERT_X(valid, "parsedPublish", qPrintable(error));
+    return std::get<TrainControlRequest>(std::move(request));
+}
 
 QJsonObject twoPlanePublish()
 {
@@ -35,10 +49,11 @@ ActiveTraining activeTraining()
     ActiveTraining active;
     active.trainId = 123;
     QString error;
-    const auto built = buildTrainingAircraftCatalog(twoPlanePublish(),
-                                                    scenarioAircraft(),
-                                                    &active.aircraft,
-                                                    &error);
+    const auto built
+        = buildTrainingAircraftCatalog(parsedPublish(twoPlanePublish()),
+                                       scenarioAircraft(),
+                                       &active.aircraft,
+                                       &error);
     Q_ASSERT_X(built, "activeTraining", qPrintable(error));
     return active;
 }
@@ -84,10 +99,11 @@ private slots:
     {
         TrainingAircraftCatalog catalog;
         QString error;
-        QVERIFY2(buildTrainingAircraftCatalog(twoPlanePublish(),
-                                              scenarioAircraft(),
-                                              &catalog,
-                                              &error),
+        QVERIFY2(buildTrainingAircraftCatalog(
+                     parsedPublish(twoPlanePublish()),
+                     scenarioAircraft(),
+                     &catalog,
+                     &error),
                  qPrintable(error));
         QCOMPARE(catalog.all().size(), 2);
         QCOMPARE(catalog.findByPlaneId(1001)->code.planeCode, quint32(1));
@@ -104,7 +120,7 @@ private slots:
         duplicate.insert("planeId", 1001);
         planes[1] = duplicate;
         duplicatePublish.insert("planes", planes);
-        QVERIFY(!buildTrainingAircraftCatalog(duplicatePublish,
+        QVERIFY(!buildTrainingAircraftCatalog(parsedPublish(duplicatePublish),
                                               scenarioAircraft(),
                                               &catalog,
                                               &error));
@@ -112,10 +128,11 @@ private slots:
 
         auto duplicateScenario = scenarioAircraft();
         duplicateScenario.append(duplicateScenario.first());
-        QVERIFY(!buildTrainingAircraftCatalog(twoPlanePublish(),
-                                              duplicateScenario,
-                                              &catalog,
-                                              &error));
+        QVERIFY(!buildTrainingAircraftCatalog(
+            parsedPublish(twoPlanePublish()),
+            duplicateScenario,
+            &catalog,
+            &error));
         QVERIFY(error.contains(QStringLiteral("multiple")));
     }
 
@@ -156,6 +173,8 @@ private slots:
         QString error;
         QVERIFY(registry.registerEncoder(std::make_unique<FakeEncoder>(0x7696),
                                          &error));
+        QVERIFY(registry.supports(0x7696, ControlRequestKind::TrainControl));
+        QVERIFY(!registry.supports(0x9999, ControlRequestKind::TrainControl));
         QVERIFY(!registry.registerEncoder(std::make_unique<FakeEncoder>(0x7696),
                                           &error));
         const auto encoded = registry.encode(request, targets);

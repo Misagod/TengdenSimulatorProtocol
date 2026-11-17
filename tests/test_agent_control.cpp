@@ -6,12 +6,30 @@
 #include <agent_protocol/message_codec.hpp>
 #include <algorithm>
 #include <core/control_status.hpp>
+#include <core/request_validator.hpp>
 #include <optional>
 #include <tests/test_support.hpp>
 
 using namespace TengdenSimulator;
 using namespace TengdenSimulator::AgentProtocol;
 using namespace TestSupport;
+
+namespace {
+
+TrainControlRequest parsedPublish(const QJsonObject& publish)
+{
+    ControlRequest request;
+    QString error;
+    const auto valid
+        = validateRequest(QStringLiteral("/trainControl"),
+                          publish,
+                          &request,
+                          &error);
+    Q_ASSERT_X(valid, "parsedPublish", qPrintable(error));
+    return std::get<TrainControlRequest>(std::move(request));
+}
+
+}  // namespace
 
 class AgentControlTest final : public QObject
 {
@@ -42,7 +60,8 @@ private slots:
         publish.insert("planes", planes);
         LaunchPlan plan;
         QString error;
-        QVERIFY2(buildLaunchPlan(publish, &plan, &error), qPrintable(error));
+        QVERIFY2(buildLaunchPlan(parsedPublish(publish), &plan, &error),
+                 qPrintable(error));
         QCOMPARE(plan.hosts.size(), 2);
         QCOMPARE(plan.hosts.value(3001).planeId, qint64(1001));
         QCOMPARE(plan.hosts.value(3002).planeId, qint64(1002));
@@ -62,7 +81,7 @@ private slots:
         publish.insert("planes", planes);
         LaunchPlan plan;
         QString error;
-        QVERIFY(!buildLaunchPlan(publish, &plan, &error));
+        QVERIFY(!buildLaunchPlan(parsedPublish(publish), &plan, &error));
         QVERIFY(error.contains(QStringLiteral("Duplicate")));
     }
 
@@ -77,7 +96,7 @@ private slots:
         publish.insert("planes", planes);
         LaunchPlan plan;
         QString error;
-        QVERIFY(!buildLaunchPlan(publish, &plan, &error));
+        QVERIFY(!buildLaunchPlan(parsedPublish(publish), &plan, &error));
         QVERIFY(error.contains(QStringLiteral("multiple planes")));
     }
 

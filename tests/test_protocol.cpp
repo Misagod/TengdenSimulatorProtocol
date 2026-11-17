@@ -171,6 +171,46 @@ private slots:
                  DataRelay::RequestHandle(42));
     }
 
+    void publishRejectsAircraftWithoutEncoder()
+    {
+        TengdenSimulatorProtocol protocol;
+        QString error;
+        QVERIFY2(protocol.configure(validConfig(), &error), qPrintable(error));
+        QVERIFY2(protocol.activate(activationContext(), &error),
+                 qPrintable(error));
+
+        auto publish = validPublish();
+        auto planes = publish.value("planes").toArray();
+        auto unsupported = planes.first().toObject();
+        unsupported.insert("planeId", 1002);
+        unsupported.insert("typeCode", QStringLiteral("9999"));
+        unsupported.insert("planeCode", QStringLiteral("2"));
+        planes.append(unsupported);
+        publish.insert("planes", planes);
+
+        const auto outputs
+            = protocol.process(httpRequest("/trainControl", publish),
+                               routeContext());
+        QCOMPARE(outputs.size(), 1);
+        QCOMPARE(
+            outputs.constFirst()
+                .message.metadata.value("control.status")
+                .toInt(),
+            ControlStatus::NotImplemented);
+        QVERIFY(QString::fromUtf8(outputs.constFirst().message.payload)
+                    .contains(QStringLiteral("aircraft 1002 with typeCode "
+                                             "0X9999")));
+
+        const auto repeated
+            = protocol.process(httpRequest("/trainControl", publish),
+                               routeContext());
+        QCOMPARE(repeated.size(), 1);
+        QCOMPARE(repeated.constFirst()
+                     .message.metadata.value("control.status")
+                     .toInt(),
+                 ControlStatus::NotImplemented);
+    }
+
     void publishResolvesScenarioBeforeEncoding()
     {
         QTcpServer server;

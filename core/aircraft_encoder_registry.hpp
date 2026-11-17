@@ -62,6 +62,7 @@ class AircraftEncoderRegistry final
 public:
     bool registerEncoder(std::unique_ptr<IAircraftMessageEncoder> encoder,
                          QString* error = nullptr);
+    bool supports(quint32 typeCode, ControlRequestKind kind) const;
     EncodeResult encode(const ControlRequest& request,
                         const QList<const TrainingAircraft*>& targets) const;
 

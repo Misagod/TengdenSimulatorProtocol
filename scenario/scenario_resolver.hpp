@@ -4,6 +4,8 @@
 #include <QPointer>
 #include <configuration/plugin_config.hpp>
 #include <functional>
+#include <optional>
+#include <scenario/scenario_types.hpp>
 
 class QNetworkReply;
 

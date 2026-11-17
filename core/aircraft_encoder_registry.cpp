@@ -25,6 +25,13 @@ bool AircraftEncoderRegistry::registerEncoder(
     return true;
 }
 
+bool AircraftEncoderRegistry::supports(quint32 typeCode,
+                                       ControlRequestKind kind) const
+{
+    const auto found = m_encoders.find(typeCode);
+    return found != m_encoders.end() && found->second->supports(kind);
+}
+
 EncodeResult AircraftEncoderRegistry::encode(
     const ControlRequest& request,
     const QList<const TrainingAircraft*>& targets) const
@@ -40,8 +47,7 @@ EncodeResult AircraftEncoderRegistry::encode(
             return result;
         }
         const auto found = m_encoders.find(target->code.typeCode);
-        if (found == m_encoders.end()
-            || !found->second->supports(requestKind(request)))
+        if (!supports(target->code.typeCode, requestKind(request)))
         {
             result.status = ControlStatus::NotImplemented;
             result.error

@@ -3,17 +3,8 @@
 #include <agent_control/launch_plan.hpp>
 
 namespace TengdenSimulator {
-namespace {
 
-bool code(const QJsonObject& object, const char* name, quint32* value)
-{
-    const auto field = object.value(QLatin1String(name));
-    return field.isString() && parseHexCode(field.toString(), value);
-}
-
-}  // namespace
-
-bool buildLaunchPlan(const QJsonObject& publish,
+bool buildLaunchPlan(const TrainControlRequest& publish,
                      LaunchPlan* plan,
                      QString* error)
 {
@@ -24,21 +15,19 @@ bool buildLaunchPlan(const QJsonObject& publish,
         return false;
     }
     LaunchPlan parsed;
-    parsed.trainId = qint64(publish.value("trainId").toDouble());
-    QSet<QString> taskKeys;
-    for (const auto& value : publish.value("planes").toArray())
+    parsed.trainId = publish.trainId;
+    const auto planes = publish.source.value("planes").toArray();
+    if (planes.size() != publish.aircraft.size())
     {
-        const auto plane = value.toObject();
-        AircraftCode aircraft;
-        if (!code(plane, "typeCode", &aircraft.typeCode)
-            || !code(plane, "planeCode", &aircraft.planeCode))
-        {
-            if (error)
-                *error = QStringLiteral(
-                    "Every published plane must contain valid aircraft codes");
-            return false;
-        }
-        const auto planeId = qint64(plane.value("planeId").toDouble());
+        if (error)
+            *error = QStringLiteral("Published aircraft data is inconsistent");
+        return false;
+    }
+    QSet<QString> taskKeys;
+    for (qsizetype index = 0; index < planes.size(); ++index)
+    {
+        const auto plane = planes.at(index).toObject();
+        const auto& aircraft = publish.aircraft.at(index);
         for (const auto& seatValue : plane.value("seats").toArray())
         {
             const auto seat = seatValue.toObject();
@@ -49,7 +38,7 @@ bool buildLaunchPlan(const QJsonObject& publish,
                 const auto hostId = qint64(host.value("id").toDouble());
                 auto existing = parsed.hosts.find(hostId);
                 if (existing != parsed.hosts.end()
-                    && existing->planeId != planeId)
+                    && existing->planeId != aircraft.planeId)
                 {
                     if (error)
                         *error = QStringLiteral(
@@ -58,8 +47,8 @@ bool buildLaunchPlan(const QJsonObject& publish,
                     return false;
                 }
                 auto& batch = parsed.hosts[hostId];
-                batch.planeId = planeId;
-                batch.aircraft = aircraft;
+                batch.planeId = aircraft.planeId;
+                batch.aircraft = aircraft.code;
                 batch.hostId = hostId;
                 for (const auto& softValue : host.value("soft").toArray())
                 {

@@ -64,6 +64,13 @@ private slots:
                                 &request,
                                 &error),
                  qPrintable(error.message));
+        const auto* publish = std::get_if<TrainControlRequest>(&request);
+        QVERIFY(publish);
+        QCOMPARE(publish->aircraft.size(), 1);
+        QCOMPARE(publish->aircraft.first().planeId, qint64(1001));
+        QCOMPARE(publish->aircraft.first().name, QStringLiteral("Aircraft A"));
+        QCOMPARE(publish->aircraft.first().code.typeCode, quint32(0x7696));
+        QCOMPARE(publish->aircraft.first().code.planeCode, quint32(0x1));
 
         const QJsonObject restart{{"trainId", 123},
                                   {"airplaneId", 1001},
@@ -179,6 +186,22 @@ private slots:
         planes.replace(0, plane);
         badPublish.insert("planes", planes);
         QTest::newRow("criterion-range") << badPublish;
+
+        badPublish = validPublish();
+        planes = badPublish.value("planes").toArray();
+        plane = planes.first().toObject();
+        plane.insert("typeCode", "not-hex");
+        planes.replace(0, plane);
+        badPublish.insert("planes", planes);
+        QTest::newRow("type-code-format") << badPublish;
+
+        badPublish = validPublish();
+        planes = badPublish.value("planes").toArray();
+        plane = planes.first().toObject();
+        plane.insert("planeCode", "100000000");
+        planes.replace(0, plane);
+        badPublish.insert("planes", planes);
+        QTest::newRow("plane-code-range") << badPublish;
     }
 
     void rejectsInvalidTrainControls()

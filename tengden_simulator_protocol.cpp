@@ -4,6 +4,7 @@
 #include <QUuid>
 #include <agent_control/launch_plan.hpp>
 #include <agent_protocol/message_codec.hpp>
+#include <aircraft/ckt0/ckt0_message_encoder.hpp>
 #include <core/control_status.hpp>
 #include <core/response_factory.hpp>
 #include <tengden_simulator_protocol.hpp>
@@ -19,6 +20,10 @@ TengdenSimulatorProtocol::TengdenSimulatorProtocol(DataRelay::LoggerPtr logger,
                                                    QObject* parent)
     : IForwardProtocol(std::move(logger), parent)
 {
+    const auto registered
+        = m_encoders.registerEncoder(std::make_unique<Ckt0MessageEncoder>());
+    Q_ASSERT(registered);
+    Q_UNUSED(registered);
 }
 
 TengdenSimulatorProtocol::~TengdenSimulatorProtocol()
@@ -188,7 +193,7 @@ void TengdenSimulatorProtocol::finishPublish(qint64 trainId,
 
     TrainingAircraftCatalog catalog;
     QString detail;
-    if (!buildTrainingAircraftCatalog(item->pendingPublish->request.source,
+    if (!buildTrainingAircraftCatalog(item->pendingPublish->request,
                                       result.scenario->airplanes,
                                       &catalog,
                                       &detail))
@@ -197,7 +202,7 @@ void TengdenSimulatorProtocol::finishPublish(qint64 trainId,
         return;
     }
     LaunchPlan plan;
-    if (!buildLaunchPlan(item->pendingPublish->request.source, &plan, &detail))
+    if (!buildLaunchPlan(item->pendingPublish->request, &plan, &detail))
     {
         failPublish(trainId, ControlStatus::UnprocessableContent, detail);
         return;
@@ -476,10 +481,26 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
                                 parseError.code,
                                 parseError.message)};
     }
-
     const auto* train = std::get_if<TrainControlRequest>(&request);
     if (train && train->state == 1)
     {
+        for (const auto& aircraft : train->aircraft)
+        {
+            if (!m_encoders.supports(aircraft.code.typeCode,
+                                     ControlRequestKind::TrainControl))
+            {
+                if (!canRespond)
+                    return {};
+                return {controlResponse(
+                    message,
+                    route.requestHandle,
+                    ControlStatus::NotImplemented,
+                    QStringLiteral("No simulator encoder supports aircraft %1 "
+                                   "with typeCode %2")
+                        .arg(aircraft.planeId)
+                        .arg(normalizedHexCode(aircraft.code.typeCode)))};
+            }
+        }
         QString detail;
         int status = ControlStatus::Conflict;
         if (!m_training.beginPublish(train->trainId, &status, &detail))
