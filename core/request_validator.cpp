@@ -657,19 +657,20 @@ QString requestTypeName(const ControlRequest& request)
             using T = std::decay_t<decltype(value)>;
             if constexpr (std::is_same_v<T, TrainControlRequest>)
                 return QStringLiteral("train-control");
-            if constexpr (std::is_same_v<T, RestartSoftwareRequest>)
+            else if constexpr (std::is_same_v<T, RestartSoftwareRequest>)
                 return QStringLiteral("restart-software");
-            if constexpr (std::is_same_v<T, WeatherRequest>)
+            else if constexpr (std::is_same_v<T, WeatherRequest>)
                 return QStringLiteral("weather");
-            if constexpr (std::is_same_v<T, EmiRequest>)
+            else if constexpr (std::is_same_v<T, EmiRequest>)
                 return QStringLiteral("emi");
-            if constexpr (std::is_same_v<T, TagControlRequest>)
+            else if constexpr (std::is_same_v<T, TagControlRequest>)
                 return QStringLiteral("tag-control");
-            if constexpr (std::is_same_v<T, VirtualTroopsRequest>)
+            else if constexpr (std::is_same_v<T, VirtualTroopsRequest>)
                 return QStringLiteral("virtual-troops");
-            if constexpr (std::is_same_v<T, TimeControlRequest>)
+            else if constexpr (std::is_same_v<T, TimeControlRequest>)
                 return QStringLiteral("time-control");
-            return QStringLiteral("emergency");
+            else
+                return QStringLiteral("emergency");
         },
         request);
 }
@@ -690,19 +691,20 @@ ControlRequestKind requestKind(const ControlRequest& request)
             using T = std::decay_t<decltype(value)>;
             if constexpr (std::is_same_v<T, TrainControlRequest>)
                 return ControlRequestKind::TrainControl;
-            if constexpr (std::is_same_v<T, RestartSoftwareRequest>)
+            else if constexpr (std::is_same_v<T, RestartSoftwareRequest>)
                 return ControlRequestKind::RestartSoftware;
-            if constexpr (std::is_same_v<T, WeatherRequest>)
+            else if constexpr (std::is_same_v<T, WeatherRequest>)
                 return ControlRequestKind::Weather;
-            if constexpr (std::is_same_v<T, EmiRequest>)
+            else if constexpr (std::is_same_v<T, EmiRequest>)
                 return ControlRequestKind::Emi;
-            if constexpr (std::is_same_v<T, TagControlRequest>)
+            else if constexpr (std::is_same_v<T, TagControlRequest>)
                 return ControlRequestKind::TagControl;
-            if constexpr (std::is_same_v<T, VirtualTroopsRequest>)
+            else if constexpr (std::is_same_v<T, VirtualTroopsRequest>)
                 return ControlRequestKind::VirtualTroops;
-            if constexpr (std::is_same_v<T, TimeControlRequest>)
+            else if constexpr (std::is_same_v<T, TimeControlRequest>)
                 return ControlRequestKind::TimeControl;
-            return ControlRequestKind::Emergency;
+            else
+                return ControlRequestKind::Emergency;
         },
         request);
 }

@@ -55,6 +55,17 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     qt_standard_project_setup(REQUIRES 6.9)
 endif()
 
+function(tengden_enable_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4)
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(${target} PRIVATE
+            -Wall
+            -Wextra
+            -Wpedantic)
+    endif()
+endfunction()
+
 add_library(tengden_launch_agent_protocol STATIC
     agent_protocol/agent_messages.hpp
     agent_protocol/agent_messages.cpp
@@ -67,6 +78,7 @@ target_include_directories(tengden_launch_agent_protocol PUBLIC
 target_link_libraries(tengden_launch_agent_protocol PUBLIC Qt6::Core)
 set_target_properties(tengden_launch_agent_protocol PROPERTIES
     POSITION_INDEPENDENT_CODE ON)
+tengden_enable_warnings(tengden_launch_agent_protocol)
 
 add_library(tengden_simulator_protocol_core STATIC
     agent_control/agent_registry.cpp
@@ -119,6 +131,7 @@ target_link_libraries(tengden_simulator_protocol_core PUBLIC
     tengden_launch_agent_protocol)
 set_target_properties(tengden_simulator_protocol_core PROPERTIES
     POSITION_INDEPENDENT_CODE ON)
+tengden_enable_warnings(tengden_simulator_protocol_core)
 
 if(MSVC)
     foreach(target
@@ -134,6 +147,7 @@ qt_add_plugin(tengden_simulator_protocol SHARED
     tengden_simulator_protocol_plugin.cpp)
 target_link_libraries(tengden_simulator_protocol PRIVATE
     tengden_simulator_protocol_core)
+tengden_enable_warnings(tengden_simulator_protocol)
 if(MSVC)
     target_compile_options(tengden_simulator_protocol PRIVATE
         $<$<CONFIG:Debug>:/Zi>)
@@ -156,9 +170,11 @@ if(WIN32)
         "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(tengden_launch_agent_core PUBLIC
         tengden_launch_agent_protocol Qt6::Network Shell32)
+    tengden_enable_warnings(tengden_launch_agent_core)
     qt_add_executable(tengden_launch_agent launch_agent/main.cpp)
     target_link_libraries(tengden_launch_agent PRIVATE
         tengden_launch_agent_core)
+    tengden_enable_warnings(tengden_launch_agent)
     if(MSVC)
         target_compile_options(tengden_launch_agent_core PRIVATE
             $<$<CONFIG:Debug>:/Zi>)
@@ -207,6 +223,7 @@ endif()
 
 datarelay_add_plugin_contract_test(
     tengden_simulator_protocol builtin.tengden-simulator protocol)
+tengden_enable_warnings(tengden_simulator_protocol_contract)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     include(CTest)
@@ -215,6 +232,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 
         function(tengden_add_test name source)
             qt_add_executable(${name} ${source} tests/test_support.hpp)
+            tengden_enable_warnings(${name})
             target_link_libraries(${name} PRIVATE
                 tengden_simulator_protocol_core Qt6::Test)
             add_test(NAME ${name} COMMAND ${name})
@@ -247,8 +265,10 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             tests/test_agent_control.cpp)
         if(WIN32)
             add_executable(tengden_process_helper tests/process_helper.cpp)
+            tengden_enable_warnings(tengden_process_helper)
             qt_add_executable(tengden_agent_config_tests
                 tests/test_agent_config.cpp)
+            tengden_enable_warnings(tengden_agent_config_tests)
             target_link_libraries(tengden_agent_config_tests PRIVATE
                 tengden_launch_agent_core Qt6::Test)
             add_test(NAME tengden_agent_config_tests
@@ -260,6 +280,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                 "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
             qt_add_executable(tengden_agent_runtime_tests
                 tests/test_agent_runtime.cpp)
+            tengden_enable_warnings(tengden_agent_runtime_tests)
             target_link_libraries(tengden_agent_runtime_tests PRIVATE
                 tengden_launch_agent_core Qt6::Test)
             add_dependencies(tengden_agent_runtime_tests tengden_process_helper)
