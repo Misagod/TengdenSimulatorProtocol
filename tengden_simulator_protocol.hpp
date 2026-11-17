@@ -53,6 +53,9 @@ private:
     QList<DataRelay::ProtocolOutput> processAgentBytes(
         const DataRelay::MessageEnvelope& message,
         const DataRelay::RouteContext& context);
+    QList<DataRelay::ProtocolOutput> processTelemetryBytes(
+        const DataRelay::MessageEnvelope& message,
+        const DataRelay::RouteContext& context);
     DataRelay::ProtocolOutput agentOutput(
         const QString& peer,
         const AgentProtocol::Message& message) const;
@@ -69,6 +72,7 @@ private:
     QString m_udpTargetId;
     QString m_agentTargetId;
     QString m_statusTargetId;
+    QString m_telemetryTargetId;
     QHash<QString, AgentProtocol::FrameDecoder> m_agentDecoders;
 };
 

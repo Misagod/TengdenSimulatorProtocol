@@ -70,6 +70,8 @@ The rule boundary must contain exactly these labeled channels:
 - One `builtin.tcp` server channel with `{ "role": "launch-agent" }`.
 - One `builtin.tcp` client channel with
   `{ "role": "training-center-status" }`.
+- One `builtin.udp` channel that receives simulator telemetry with
+  `{ "role": "tengden-telemetry" }`.
 
 Configure the TCP server to listen on the address and port used by the Agents.
 Allow that inbound TCP port through the Windows firewall on the DataRelay

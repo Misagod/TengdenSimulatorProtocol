@@ -65,6 +65,7 @@ bool TengdenSimulatorProtocol::activate(
     QList<DataRelay::ChannelDescriptor> targets;
     QList<DataRelay::ChannelDescriptor> agents;
     QList<DataRelay::ChannelDescriptor> statusTargets;
+    QList<DataRelay::ChannelDescriptor> telemetrySources;
     for (const auto& channel : activation.availableChannels)
         if (channel.pluginId == QStringLiteral("builtin.udp")
             && channel.labels.value("role").toString()
@@ -78,20 +79,27 @@ bool TengdenSimulatorProtocol::activate(
                  && channel.labels.value("role").toString()
                         == QStringLiteral("training-center-status"))
             statusTargets.append(channel);
-    if (targets.size() != 1 || agents.size() != 1 || statusTargets.size() != 1)
+        else if (channel.pluginId == QStringLiteral("builtin.udp")
+                 && channel.labels.value("role").toString()
+                        == QStringLiteral("tengden-telemetry"))
+            telemetrySources.append(channel);
+    if (targets.size() != 1 || agents.size() != 1 || statusTargets.size() != 1
+        || telemetrySources.size() != 1)
     {
         if (error)
             *error = QStringLiteral(
                          "Tengden Simulator Protocol requires exactly one UDP "
                          "role=tengden-simulator channel and one TCP "
                          "role=launch-agent channel and one TCP client "
-                         "role=training-center-status channel in rule %1")
+                         "role=training-center-status channel and one UDP "
+                         "role=tengden-telemetry channel in rule %1")
                          .arg(activation.ruleId);
         return false;
     }
     m_udpTargetId = targets.constFirst().instanceId;
     m_agentTargetId = agents.constFirst().instanceId;
     m_statusTargetId = statusTargets.constFirst().instanceId;
+    m_telemetryTargetId = telemetrySources.constFirst().instanceId;
     return true;
 }
 
@@ -478,6 +486,14 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::processAgentBytes(
     return {};
 }
 
+QList<DataRelay::ProtocolOutput>
+TengdenSimulatorProtocol::processTelemetryBytes(
+    const DataRelay::MessageEnvelope&,
+    const DataRelay::RouteContext&)
+{
+    return {};
+}
+
 QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
     const DataRelay::MessageEnvelope& message,
     const DataRelay::RouteContext& route)
@@ -485,6 +501,9 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
     if (route.source.instanceId == m_agentTargetId
         && route.source.pluginId == QStringLiteral("builtin.tcp"))
         return processAgentBytes(message, route);
+    if (route.source.instanceId == m_telemetryTargetId
+        && route.source.pluginId == QStringLiteral("builtin.udp"))
+        return processTelemetryBytes(message, route);
     if (message.kind != DataRelay::MessageKind::Request
         && message.kind != DataRelay::MessageKind::Event)
         return {};

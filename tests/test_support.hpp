@@ -181,6 +181,8 @@ inline DataRelay::ProtocolActivationContext activationContext()
         channel("agent-1", "builtin.tcp", "launch-agent"));
     context.availableChannels.append(
         channel("status-1", "builtin.tcp", "training-center-status"));
+    context.availableChannels.append(
+        channel("telemetry-1", "builtin.udp", "tengden-telemetry"));
     return context;
 }
 

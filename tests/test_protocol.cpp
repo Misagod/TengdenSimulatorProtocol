@@ -82,6 +82,29 @@ private slots:
         context.availableChannels.append(
             channel("status-2", "builtin.tcp", "training-center-status"));
         QVERIFY(!protocol.activate(context, &error));
+
+        context = activationContext();
+        context.availableChannels.append(
+            channel("telemetry-2", "builtin.udp", "tengden-telemetry"));
+        QVERIFY(!protocol.activate(context, &error));
+    }
+
+    void telemetrySourceBypassesControlRequestParsing()
+    {
+        TengdenSimulatorProtocol protocol;
+        QString error;
+        QVERIFY2(protocol.configure(validConfig(), &error), qPrintable(error));
+        QVERIFY2(protocol.activate(activationContext(), &error),
+                 qPrintable(error));
+
+        auto route = routeContext();
+        route.source
+            = channel("telemetry-1", "builtin.udp", "tengden-telemetry");
+        const auto controlShapedTelemetry
+            = controlMessage("/showTagControl",
+                             QJsonObject{{"trainId", 123}, {"state", 1}});
+
+        QVERIFY(protocol.process(controlShapedTelemetry, route).isEmpty());
     }
 
     void requestIsIndependentOfSourcePlugin_data()

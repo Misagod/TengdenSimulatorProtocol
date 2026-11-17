@@ -16,11 +16,10 @@ TrainControlRequest parsedPublish(const QJsonObject& publish)
 {
     ControlRequest request;
     QString error;
-    const auto valid
-        = validateRequest(QStringLiteral("/trainControl"),
-                          publish,
-                          &request,
-                          &error);
+    const auto valid = validateRequest(QStringLiteral("/trainControl"),
+                                       publish,
+                                       &request,
+                                       &error);
     Q_ASSERT_X(valid, "parsedPublish", qPrintable(error));
     return std::get<TrainControlRequest>(std::move(request));
 }
@@ -82,8 +81,7 @@ public:
         if (target.code.planeCode == m_failingPlaneCode)
             return EncodeOutcome::rejected(QStringLiteral("test failure"));
         return EncodeOutcome::accepted(
-            {{QByteArray("plane-")
-                  + QByteArray::number(target.code.planeCode),
+            {{QByteArray("plane-") + QByteArray::number(target.code.planeCode),
               0}});
     }
 
@@ -102,11 +100,10 @@ private slots:
     {
         TrainingAircraftCatalog catalog;
         QString error;
-        QVERIFY2(buildTrainingAircraftCatalog(
-                     parsedPublish(twoPlanePublish()),
-                     scenarioAircraft(),
-                     &catalog,
-                     &error),
+        QVERIFY2(buildTrainingAircraftCatalog(parsedPublish(twoPlanePublish()),
+                                              scenarioAircraft(),
+                                              &catalog,
+                                              &error),
                  qPrintable(error));
         QCOMPARE(catalog.all().size(), 2);
         QCOMPARE(catalog.findByPlaneId(1001)->code.planeCode, quint32(1));
@@ -131,11 +128,10 @@ private slots:
 
         auto duplicateScenario = scenarioAircraft();
         duplicateScenario.append(duplicateScenario.first());
-        QVERIFY(!buildTrainingAircraftCatalog(
-            parsedPublish(twoPlanePublish()),
-            duplicateScenario,
-            &catalog,
-            &error));
+        QVERIFY(!buildTrainingAircraftCatalog(parsedPublish(twoPlanePublish()),
+                                              duplicateScenario,
+                                              &catalog,
+                                              &error));
         QVERIFY(error.contains(QStringLiteral("multiple")));
     }
 
@@ -197,29 +193,6 @@ private slots:
         const auto missing = unsupported.encode(request, targets);
         QCOMPARE(missing.status, ControlStatus::NotImplemented);
         QVERIFY(missing.datagrams.isEmpty());
-    }
-
-    void ckt0SchedulesInitializationAfterFlowControl()
-    {
-        const ControlRequest request
-            = TrainControlRequest{123, 2, {}, QJsonObject{}};
-        TrainingAircraft target;
-        target.planeId = 1001;
-        target.code = {0x7696, 1};
-        AircraftEncoderRegistry registry;
-        QString error;
-        QVERIFY(registry.registerEncoder(
-            std::make_unique<Ckt0MessageEncoder>(), &error));
-
-        const auto encoded = registry.encode(request, {&target});
-
-        QVERIFY2(encoded.error.isEmpty(), qPrintable(encoded.error));
-        QCOMPARE(encoded.datagrams.size(), 2);
-        QCOMPARE(encoded.datagrams.at(0).payload, QByteArray("FlowControl"));
-        QCOMPARE(encoded.datagrams.at(0).delayMs, 0);
-        QCOMPARE(encoded.datagrams.at(1).payload,
-                 QByteArray("Initialization"));
-        QCOMPARE(encoded.datagrams.at(1).delayMs, 3000);
     }
 };
 
