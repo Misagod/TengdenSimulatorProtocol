@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <aircraft/ckt0/ckt0_message_encoder.hpp>
 #include <core/aircraft_encoder_registry.hpp>
 #include <core/control_request_router.hpp>
 #include <core/control_status.hpp>
@@ -81,7 +82,9 @@ public:
         if (target.code.planeCode == m_failingPlaneCode)
             return EncodeOutcome::rejected(QStringLiteral("test failure"));
         return EncodeOutcome::accepted(
-            {QByteArray("plane-") + QByteArray::number(target.code.planeCode)});
+            {{QByteArray("plane-")
+                  + QByteArray::number(target.code.planeCode),
+              0}});
     }
 
 private:
@@ -194,6 +197,29 @@ private slots:
         const auto missing = unsupported.encode(request, targets);
         QCOMPARE(missing.status, ControlStatus::NotImplemented);
         QVERIFY(missing.datagrams.isEmpty());
+    }
+
+    void ckt0SchedulesInitializationAfterFlowControl()
+    {
+        const ControlRequest request
+            = TrainControlRequest{123, 2, {}, QJsonObject{}};
+        TrainingAircraft target;
+        target.planeId = 1001;
+        target.code = {0x7696, 1};
+        AircraftEncoderRegistry registry;
+        QString error;
+        QVERIFY(registry.registerEncoder(
+            std::make_unique<Ckt0MessageEncoder>(), &error));
+
+        const auto encoded = registry.encode(request, {&target});
+
+        QVERIFY2(encoded.error.isEmpty(), qPrintable(encoded.error));
+        QCOMPARE(encoded.datagrams.size(), 2);
+        QCOMPARE(encoded.datagrams.at(0).payload, QByteArray("FlowControl"));
+        QCOMPARE(encoded.datagrams.at(0).delayMs, 0);
+        QCOMPARE(encoded.datagrams.at(1).payload,
+                 QByteArray("Initialization"));
+        QCOMPARE(encoded.datagrams.at(1).delayMs, 3000);
     }
 };
 

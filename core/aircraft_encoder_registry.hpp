@@ -12,14 +12,20 @@
 
 namespace TengdenSimulator {
 
+struct EncodedPayload
+{
+    QByteArray payload;
+    int delayMs = 0;
+};
+
 struct EncodeOutcome
 {
     bool success = false;
-    QList<QByteArray> payloads;
+    QList<EncodedPayload> payloads;
     int status = ControlStatus::UnprocessableContent;
     QString error;
 
-    static EncodeOutcome accepted(QList<QByteArray> payloads)
+    static EncodeOutcome accepted(QList<EncodedPayload> payloads)
     {
         return {true, std::move(payloads), ControlStatus::Ok, {}};
     }
@@ -48,6 +54,7 @@ struct EncodedDatagram
     qint64 planeId = 0;
     AircraftCode aircraft;
     QByteArray payload;
+    int delayMs = 0;
 };
 
 struct EncodeResult

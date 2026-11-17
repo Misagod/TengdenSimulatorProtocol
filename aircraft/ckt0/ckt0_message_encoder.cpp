@@ -1,9 +1,11 @@
 #include "ckt0_message_encoder.hpp"
 
 #include <qstringview.h>
+#include <qtypes.h>
 
 #include "core/aircraft_encoder_registry.hpp"
 #include "protocol_def/FlowControl.h"
+#include "protocol_def/Initialization.h"
 #include "scenario/scenario_types.hpp"
 
 namespace TengdenSimulator {
@@ -16,6 +18,13 @@ Ctk0::FlowControl generateFlowControl(int,
     return Ctk0::FlowControl{};
 }
 
+Ctk0::Initialization generateInitialization(int,
+                                            const AircraftCode&,
+                                            const ScenarioAirplane&)
+{
+    return Ctk0::Initialization{};
+}
+
 template <typename Tp>
 QByteArray serialize(const Tp&)
 {
@@ -25,9 +34,17 @@ QByteArray serialize(const Tp&)
 template <>
 QByteArray serialize<Ctk0::FlowControl>(const Ctk0::FlowControl& flowControl)
 {
-    (void)flowControl;
-    return QByteArray{};
-};
+    return QByteArray{flowControl.magicWord.data(),
+                      static_cast<qsizetype>(flowControl.magicWord.size())};
+}
+
+template <>
+QByteArray serialize<Ctk0::Initialization>(
+    const Ctk0::Initialization& initialization)
+{
+    return QByteArray{initialization.magicWord.data(),
+                      static_cast<qsizetype>(initialization.magicWord.size())};
+}
 
 }  // namespace
 
@@ -43,12 +60,16 @@ EncodeOutcome Ckt0MessageEncoder::encode(const ControlRequest& request,
                 // do nothing
                 break;
             case 2:
-                encodeOutcome.payloads.append(
-                    serialize(generateFlowControl(pReq->state,
-                                                  target.code,
-                                                  target.scenarioAirplane)));
-                encodeOutcome.success = true;
-                break;
+                return EncodeOutcome::accepted(
+                    {{serialize(generateFlowControl(pReq->state,
+                                                    target.code,
+                                                    target.scenarioAirplane)),
+                      3000},
+                     {serialize(
+                          generateInitialization(pReq->state,
+                                                 target.code,
+                                                 target.scenarioAirplane)),
+                      0}});
 
             default:
                 break;

@@ -124,6 +124,7 @@ add_library(tengden_simulator_protocol_core STATIC
     training/training_context.hpp
     training/training_manager.cpp
     training/training_manager.hpp
+    aircraft/ckt0/protocol_def/Initialization.h
 )
 target_include_directories(tengden_simulator_protocol_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}")

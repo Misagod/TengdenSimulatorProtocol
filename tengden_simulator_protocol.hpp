@@ -39,7 +39,11 @@ private:
         const QString& target,
         const EncodeResult& encoded,
         int responseStatus,
-        const QString& responseMessage) const;
+        const QString& responseMessage,
+        TrainingContext* delayedContext);
+    DataRelay::ProtocolOutput encodedDatagramOutput(
+        const EncodedDatagram& datagram,
+        const QString& target) const;
     TrainingContext* context(qint64 trainId) const;
     void removeContext(qint64 trainId);
     void failPublish(qint64 trainId, int status, const QString& message);

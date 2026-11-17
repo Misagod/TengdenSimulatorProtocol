@@ -1,6 +1,7 @@
 #include <QDateTime>
 #include <QJsonArray>
 #include <QSet>
+#include <QTimer>
 #include <QUuid>
 #include <agent_control/launch_plan.hpp>
 #include <agent_protocol/message_codec.hpp>
@@ -113,26 +114,27 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::encodedOutputs(
     const QString& target,
     const EncodeResult& encoded,
     int responseStatus,
-    const QString& responseMessage) const
+    const QString& responseMessage,
+    TrainingContext* delayedContext)
 {
     QList<DataRelay::ProtocolOutput> outputs;
     outputs.reserve(encoded.datagrams.size() + (canRespond ? 1 : 0));
     for (const auto& datagram : encoded.datagrams)
     {
-        DataRelay::MessageEnvelope outbound;
-        outbound.kind = DataRelay::MessageKind::Event;
-        outbound.payload = datagram.payload;
-        outbound.messageId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        outbound.timestampUtc = QDateTime::currentDateTimeUtc();
-        outbound.metadata
-            = {{"trainId", double(datagram.trainId)},
-               {"planeId", double(datagram.planeId)},
-               {"typeCode", normalizedHexCode(datagram.aircraft.typeCode)},
-               {"planeCode", normalizedHexCode(datagram.aircraft.planeCode)}};
-        DataRelay::ProtocolOutput output;
-        output.message = std::move(outbound);
-        output.targetChannelId = target;
-        outputs.append(std::move(output));
+        if (datagram.delayMs <= 0)
+        {
+            outputs.append(encodedDatagramOutput(datagram, target));
+            continue;
+        }
+        Q_ASSERT(delayedContext);
+        if (!delayedContext)
+            continue;
+        QTimer::singleShot(
+            datagram.delayMs,
+            delayedContext,
+            [this, datagram, target] {
+                emit outboundReady({encodedDatagramOutput(datagram, target)});
+            });
     }
     if (canRespond)
         outputs.append(controlResponse(message,
@@ -140,6 +142,26 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::encodedOutputs(
                                        responseStatus,
                                        responseMessage));
     return outputs;
+}
+
+DataRelay::ProtocolOutput TengdenSimulatorProtocol::encodedDatagramOutput(
+    const EncodedDatagram& datagram,
+    const QString& target) const
+{
+    DataRelay::MessageEnvelope outbound;
+    outbound.kind = DataRelay::MessageKind::Event;
+    outbound.payload = datagram.payload;
+    outbound.messageId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    outbound.timestampUtc = QDateTime::currentDateTimeUtc();
+    outbound.metadata
+        = {{"trainId", double(datagram.trainId)},
+           {"planeId", double(datagram.planeId)},
+           {"typeCode", normalizedHexCode(datagram.aircraft.typeCode)},
+           {"planeCode", normalizedHexCode(datagram.aircraft.planeCode)}};
+    DataRelay::ProtocolOutput output;
+    output.message = std::move(outbound);
+    output.targetChannelId = target;
+    return output;
 }
 
 TrainingContext* TengdenSimulatorProtocol::context(qint64 trainId) const
@@ -287,7 +309,8 @@ void TengdenSimulatorProtocol::finishAgentLaunch(
                                         pending.targetChannelId,
                                         noDatagrams,
                                         ControlStatus::Ok,
-                                        QStringLiteral("Accepted"));
+                                        QStringLiteral("Accepted"),
+                                        item);
     if (!outputs.isEmpty())
         emit outboundReady(outputs);
 }
@@ -332,7 +355,8 @@ void TengdenSimulatorProtocol::finishAgentStop(qint64 trainId,
                                         pending.targetChannelId,
                                         noDatagrams,
                                         ControlStatus::Ok,
-                                        QStringLiteral("Accepted"));
+                                        QStringLiteral("Accepted"),
+                                        item);
     removeContext(trainId);
     if (!outputs.isEmpty())
         emit outboundReady(outputs);
@@ -677,6 +701,17 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
                 "Launch Agent software restart is not implemented"))};
     }
 
+    // encode simulator internal protocol
+    auto* item = context(trainId);
+    if (!item)
+    {
+        if (!canRespond)
+            return {};
+        return {controlResponse(message,
+                                route.requestHandle,
+                                ControlStatus::Conflict,
+                                QStringLiteral("Training context is missing"))};
+    }
     const auto encoded = m_encoders.encode(request, routed.targets);
     if (!encoded.error.isEmpty())
     {
@@ -706,7 +741,8 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
                           target,
                           encoded,
                           ControlStatus::Ok,
-                          QStringLiteral("Accepted"));
+                          QStringLiteral("Accepted"),
+                          item);
 }
 
 }  // namespace TengdenSimulator

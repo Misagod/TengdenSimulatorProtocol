@@ -71,7 +71,8 @@ EncodeResult AircraftEncoderRegistry::encode(
             staged.append({requestTrainId(request),
                            target->planeId,
                            target->code,
-                           payload});
+                           payload.payload,
+                           payload.delayMs});
     }
     result.datagrams = std::move(staged);
     return result;
