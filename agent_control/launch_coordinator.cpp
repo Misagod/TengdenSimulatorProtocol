@@ -32,7 +32,7 @@ LaunchCoordinator::LaunchCoordinator(QObject* parent)
     m_timeoutTimer.setSingleShot(true);
     connect(&m_retryTimer, &QTimer::timeout, this, &LaunchCoordinator::retry);
     connect(&m_timeoutTimer, &QTimer::timeout, this, [this] {
-        abort(504,
+        abort(ControlStatus::GatewayTimeout,
               QStringLiteral(
                   "Timed out waiting for launch Agent acknowledgement"));
     });
@@ -81,7 +81,7 @@ bool LaunchCoordinator::start(const LaunchPlan& plan,
     m_finish = std::move(finish);
     if (plan.hosts.isEmpty())
     {
-        complete({true, 200, QStringLiteral("Accepted")});
+        complete({true, ControlStatus::Ok, QStringLiteral("Accepted")});
         return true;
     }
     const auto expires
@@ -129,7 +129,7 @@ bool LaunchCoordinator::handle(const AgentProtocol::Message& message)
         return true;
     if (!message.body.value("accepted").toBool())
     {
-        abort(409,
+        abort(ControlStatus::Conflict,
               message.body.value("message").toString(
                   QStringLiteral("Launch Agent rejected the software batch")));
         return true;
@@ -138,10 +138,11 @@ bool LaunchCoordinator::handle(const AgentProtocol::Message& message)
     for (const auto& pending : std::as_const(m_pending))
         if (!pending.accepted)
             return true;
-    LaunchCoordinationResult result{true, 200, QStringLiteral("Accepted")};
+    LaunchCoordinationResult result{true,
+                                    ControlStatus::Ok,
+                                    QStringLiteral("Accepted")};
     for (const auto& pending : std::as_const(m_pending))
-        result.launches.append(
-            {pending.hostId, pending.request.messageId});
+        result.launches.append({pending.hostId, pending.request.messageId});
     complete(std::move(result));
     return true;
 }

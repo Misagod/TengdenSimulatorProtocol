@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <agent_control/agent_registry.hpp>
 #include <agent_control/launch_coordinator.hpp>
+#include <core/control_status.hpp>
 #include <functional>
 
 namespace TengdenSimulator {
@@ -12,7 +13,7 @@ namespace TengdenSimulator {
 struct StopCoordinationResult
 {
     bool accepted = false;
-    int status = 500;
+    int status = ControlStatus::InternalServerError;
     QString message;
 };
 

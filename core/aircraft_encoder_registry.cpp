@@ -16,8 +16,9 @@ bool AircraftEncoderRegistry::registerEncoder(
     if (m_encoders.find(typeCode) != m_encoders.end())
     {
         if (error)
-            *error = QStringLiteral("Encoder already registered for typeCode %1")
-                         .arg(normalizedHexCode(typeCode));
+            *error
+                = QStringLiteral("Encoder already registered for typeCode %1")
+                      .arg(normalizedHexCode(typeCode));
         return false;
     }
     m_encoders.emplace(typeCode, std::move(encoder));
@@ -34,7 +35,7 @@ EncodeResult AircraftEncoderRegistry::encode(
     {
         if (!target)
         {
-            result.status = 500;
+            result.status = ControlStatus::InternalServerError;
             result.error = QStringLiteral("Resolved aircraft target is null");
             return result;
         }
@@ -42,20 +43,22 @@ EncodeResult AircraftEncoderRegistry::encode(
         if (found == m_encoders.end()
             || !found->second->supports(requestKind(request)))
         {
-            result.status = 501;
-            result.error = QStringLiteral(
-                               "No simulator encoder supports %1 for aircraft %2")
-                               .arg(requestTypeName(request))
-                               .arg(target->planeId);
+            result.status = ControlStatus::NotImplemented;
+            result.error
+                = QStringLiteral(
+                      "No simulator encoder supports %1 for aircraft %2")
+                      .arg(requestTypeName(request))
+                      .arg(target->planeId);
             return result;
         }
         const auto outcome = found->second->encode(request, *target);
         if (!outcome.success)
         {
             result.status = outcome.status;
-            result.error = outcome.error.isEmpty()
-                               ? QStringLiteral("Aircraft encoder rejected request")
-                               : outcome.error;
+            result.error
+                = outcome.error.isEmpty()
+                      ? QStringLiteral("Aircraft encoder rejected request")
+                      : outcome.error;
             return result;
         }
         for (const auto& payload : outcome.payloads)

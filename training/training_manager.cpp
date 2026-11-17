@@ -1,3 +1,4 @@
+#include <core/control_status.hpp>
 #include <training/training_manager.hpp>
 
 namespace TengdenSimulator {
@@ -12,14 +13,12 @@ void TrainingManager::configure(int maximumTrainings)
     m_maximumTrainings = qBound(1, maximumTrainings, 256);
 }
 
-bool TrainingManager::beginPublish(qint64 trainId,
-                                   int* status,
-                                   QString* error)
+bool TrainingManager::beginPublish(qint64 trainId, int* status, QString* error)
 {
     if (m_records.contains(trainId))
     {
         if (status)
-            *status = 409;
+            *status = ControlStatus::Conflict;
         if (error)
             *error = QStringLiteral("Training %1 already exists").arg(trainId);
         return false;
@@ -27,14 +26,14 @@ bool TrainingManager::beginPublish(qint64 trainId,
     if (m_records.size() >= m_maximumTrainings)
     {
         if (status)
-            *status = 503;
+            *status = ControlStatus::ServiceUnavailable;
         if (error)
             *error = QStringLiteral("Maximum concurrent trainings reached");
         return false;
     }
     m_records.insert(trainId, Record{});
     if (status)
-        *status = 200;
+        *status = ControlStatus::Ok;
     return true;
 }
 
@@ -55,7 +54,8 @@ bool TrainingManager::reserveHosts(qint64 trainId,
         if (owner != m_hostOwners.cend() && owner.value() != trainId)
         {
             if (error)
-                *error = QStringLiteral("Host %1 is already reserved by training %2")
+                *error = QStringLiteral(
+                             "Host %1 is already reserved by training %2")
                              .arg(hostId)
                              .arg(owner.value());
             return false;
@@ -76,7 +76,8 @@ bool TrainingManager::commitPublish(qint64 trainId,
         || training.trainId != trainId)
     {
         if (error)
-            *error = QStringLiteral("Training publication state changed unexpectedly");
+            *error = QStringLiteral(
+                "Training publication state changed unexpectedly");
         return false;
     }
     record->active = training;
@@ -97,8 +98,10 @@ bool TrainingManager::authorize(qint64 trainId, QString* error) const
     {
         if (error)
             *error = record->state == State::Publishing
-                         ? QStringLiteral("Training publication is still in progress")
-                         : QStringLiteral("Training software shutdown is in progress");
+                         ? QStringLiteral(
+                               "Training publication is still in progress")
+                         : QStringLiteral(
+                               "Training software shutdown is in progress");
         return false;
     }
     return true;

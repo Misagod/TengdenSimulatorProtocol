@@ -1,4 +1,5 @@
 #include <core/control_request_router.hpp>
+#include <core/control_status.hpp>
 
 namespace TengdenSimulator {
 namespace {
@@ -13,7 +14,7 @@ bool explicitTarget(qint64 planeId,
     if (!aircraft)
     {
         if (status)
-            *status = 409;
+            *status = ControlStatus::Conflict;
         if (error)
             *error = QStringLiteral("Plane %1 does not belong to training %2")
                          .arg(planeId)
@@ -35,14 +36,14 @@ bool ControlRequestRouter::route(const ControlRequest& request,
     if (!routed)
     {
         if (status)
-            *status = 500;
+            *status = ControlStatus::InternalServerError;
         if (error)
             *error = QStringLiteral("Missing routed request output");
         return false;
     }
     *routed = {};
     if (status)
-        *status = 200;
+        *status = ControlStatus::Ok;
 
     if (const auto* train = std::get_if<TrainControlRequest>(&request))
     {
@@ -80,7 +81,7 @@ bool ControlRequestRouter::route(const ControlRequest& request,
     if (routed->targets.isEmpty())
     {
         if (status)
-            *status = 409;
+            *status = ControlStatus::Conflict;
         if (error)
             *error = QStringLiteral("Training contains no aircraft");
         return false;

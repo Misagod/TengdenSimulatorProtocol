@@ -1,6 +1,7 @@
 #include <QtTest>
 #include <core/aircraft_encoder_registry.hpp>
 #include <core/control_request_router.hpp>
+#include <core/control_status.hpp>
 #include <tests/test_support.hpp>
 #include <training/training_aircraft.hpp>
 
@@ -35,9 +36,9 @@ ActiveTraining activeTraining()
     active.trainId = 123;
     QString error;
     const auto built = buildTrainingAircraftCatalog(twoPlanePublish(),
-                                                     scenarioAircraft(),
-                                                     &active.aircraft,
-                                                     &error);
+                                                    scenarioAircraft(),
+                                                    &active.aircraft,
+                                                    &error);
     Q_ASSERT_X(built, "activeTraining", qPrintable(error));
     return active;
 }
@@ -51,18 +52,21 @@ public:
     {
     }
 
-    quint32 typeCode() const override { return m_typeCode; }
-    bool supports(ControlRequestKind) const override { return true; }
+    quint32 typeCode() const override
+    {
+        return m_typeCode;
+    }
+    bool supports(ControlRequestKind) const override
+    {
+        return true;
+    }
     EncodeOutcome encode(const ControlRequest&,
                          const TrainingAircraft& target) const override
     {
         if (target.code.planeCode == m_failingPlaneCode)
-            return {false, {}, 422, QStringLiteral("test failure")};
-        return {true,
-                {QByteArray("plane-")
-                 + QByteArray::number(target.code.planeCode)},
-                200,
-                {}};
+            return EncodeOutcome::rejected(QStringLiteral("test failure"));
+        return EncodeOutcome::accepted(
+            {QByteArray("plane-") + QByteArray::number(target.code.planeCode)});
     }
 
 private:
@@ -128,18 +132,15 @@ private slots:
         QCOMPARE(routed.action, ControlAction::SimulatorCommand);
         QCOMPARE(routed.targets.size(), 2);
 
-        ControlRequest emergency = EmergencyRequest{123,
-                                                    10,
-                                                    1002,
-                                                    1,
-                                                    QJsonObject{}};
+        ControlRequest emergency
+            = EmergencyRequest{123, 10, 1002, 1, QJsonObject{}};
         QVERIFY(router.route(emergency, active, &routed, &status, &error));
         QCOMPARE(routed.targets.size(), 1);
         QCOMPARE(routed.targets.first()->planeId, qint64(1002));
 
         emergency = EmergencyRequest{123, 10, 9999, 1, QJsonObject{}};
         QVERIFY(!router.route(emergency, active, &routed, &status, &error));
-        QCOMPARE(status, 409);
+        QCOMPARE(status, ControlStatus::Conflict);
     }
 
     void selectsEncoderAndCommitsAtomically()
@@ -155,23 +156,24 @@ private slots:
         QString error;
         QVERIFY(registry.registerEncoder(std::make_unique<FakeEncoder>(0x7696),
                                          &error));
-        QVERIFY(!registry.registerEncoder(
-            std::make_unique<FakeEncoder>(0x7696), &error));
+        QVERIFY(!registry.registerEncoder(std::make_unique<FakeEncoder>(0x7696),
+                                          &error));
         const auto encoded = registry.encode(request, targets);
         QVERIFY2(encoded.error.isEmpty(), qPrintable(encoded.error));
         QCOMPARE(encoded.datagrams.size(), 2);
         QCOMPARE(encoded.datagrams.at(1).planeId, qint64(1002));
 
         AircraftEncoderRegistry failing;
-        QVERIFY(failing.registerEncoder(
-            std::make_unique<FakeEncoder>(0x7696, 2), &error));
+        QVERIFY(
+            failing.registerEncoder(std::make_unique<FakeEncoder>(0x7696, 2),
+                                    &error));
         const auto rejected = failing.encode(request, targets);
-        QCOMPARE(rejected.status, 422);
+        QCOMPARE(rejected.status, ControlStatus::UnprocessableContent);
         QVERIFY(rejected.datagrams.isEmpty());
 
         AircraftEncoderRegistry unsupported;
         const auto missing = unsupported.encode(request, targets);
-        QCOMPARE(missing.status, 501);
+        QCOMPARE(missing.status, ControlStatus::NotImplemented);
         QVERIFY(missing.datagrams.isEmpty());
     }
 };

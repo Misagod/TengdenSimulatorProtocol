@@ -5,6 +5,7 @@
 #include <agent_control/stop_coordinator.hpp>
 #include <agent_protocol/message_codec.hpp>
 #include <algorithm>
+#include <core/control_status.hpp>
 #include <optional>
 #include <tests/test_support.hpp>
 
@@ -183,18 +184,16 @@ private slots:
         const auto session2 = registerAgent(registry, 3002, "peer-2");
         LaunchPlan plan;
         plan.trainId = 123;
-        plan.hosts.insert(
-            3001,
-            HostLaunchBatch{1001,
-                            {0x7696, 1},
-                            3001,
-                            {{1, 11, "a", "a.exe", "", "0"}}});
-        plan.hosts.insert(
-            3002,
-            HostLaunchBatch{1002,
-                            {0x7696, 2},
-                            3002,
-                            {{2, 22, "b", "b.exe", "", "0"}}});
+        plan.hosts.insert(3001,
+                          HostLaunchBatch{1001,
+                                          {0x7696, 1},
+                                          3001,
+                                          {{1, 11, "a", "a.exe", "", "0"}}});
+        plan.hosts.insert(3002,
+                          HostLaunchBatch{1002,
+                                          {0x7696, 2},
+                                          3002,
+                                          {{2, 22, "b", "b.exe", "", "0"}}});
         LaunchCoordinator coordinator;
         QList<QPair<QString, Message>> sent;
         std::optional<LaunchCoordinationResult> result;
@@ -236,7 +235,7 @@ private slots:
         rejected.correlationId = secondMessageId;
         QVERIFY(coordinator.handle(rejected));
         QVERIFY(result.has_value());
-        QCOMPARE(result->status, 409);
+        QCOMPARE(result->status, ControlStatus::Conflict);
         QCOMPARE(sent.size(), 3);
         QCOMPARE(sent.last().first, QStringLiteral("peer-1"));
         QCOMPARE(sent.last().second.type, QStringLiteral("launch.cancel"));
@@ -261,7 +260,9 @@ private slots:
                      [&](const QString& peer, const Message& message) {
                          sent.append({peer, message});
                      },
-                     [&](StopCoordinationResult value) { result = value; },
+                     [&](StopCoordinationResult value) {
+                         result = value;
+                     },
                      &error),
                  qPrintable(error));
         QCOMPARE(sent.size(), 2);
@@ -273,8 +274,8 @@ private slots:
                             {"launchCommandId",
                              item.second.body.value("launchCommandId")},
                             {"accepted", true}});
-            ack.sessionId = item.first == QStringLiteral("peer-1") ? session1
-                                                                    : session2;
+            ack.sessionId
+                = item.first == QStringLiteral("peer-1") ? session1 : session2;
             ack.correlationId = item.second.messageId;
             QVERIFY(coordinator.handle(ack));
         }

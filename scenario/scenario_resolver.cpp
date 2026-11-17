@@ -1,13 +1,17 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QTimer>
+#include <core/control_status.hpp>
 #include <scenario/scenario_parser.hpp>
 #include <scenario/scenario_resolver.hpp>
 #include <scenario/zip_archive_reader.hpp>
 
 namespace TengdenSimulator {
 
-ScenarioResolver::ScenarioResolver(QObject* parent) : QObject(parent) {}
+ScenarioResolver::ScenarioResolver(QObject* parent)
+    : QObject(parent)
+{
+}
 
 void ScenarioResolver::configure(const PluginConfig& config)
 {
@@ -20,7 +24,8 @@ bool ScenarioResolver::resolve(const QUrl& url,
 {
     if (m_pending)
     {
-        if (error) *error = QStringLiteral("A scenario download is already running");
+        if (error)
+            *error = QStringLiteral("A scenario download is already running");
         return false;
     }
     if (!url.isValid() || url.isRelative()
@@ -48,7 +53,8 @@ bool ScenarioResolver::resolve(const QUrl& url,
     m_pending->url = url;
 
     connect(reply, &QNetworkReply::readyRead, this, [this] {
-        if (!m_pending || !m_pending->reply) return;
+        if (!m_pending || !m_pending->reply)
+            return;
         m_pending->bytes += m_pending->reply->readAll();
         if (m_pending->bytes.size() > m_config.maxScenarioArchiveBytes)
         {
@@ -68,7 +74,8 @@ bool ScenarioResolver::resolve(const QUrl& url,
 
 void ScenarioResolver::cancel()
 {
-    if (!m_pending) return;
+    if (!m_pending)
+        return;
     if (m_pending->reply)
     {
         disconnect(m_pending->reply, nullptr, this, nullptr);
@@ -87,9 +94,11 @@ void ScenarioResolver::deliverError(ScenarioResolveErrorKind kind,
                                     int status,
                                     const QString& message)
 {
-    if (!m_pending) return;
+    if (!m_pending)
+        return;
     auto callback = std::move(m_pending->callback);
-    if (m_pending->reply) m_pending->reply->deleteLater();
+    if (m_pending->reply)
+        m_pending->reply->deleteLater();
     m_pending.reset();
     ScenarioResolveResult result;
     result.error = ScenarioResolveError{kind, status, message};
@@ -98,24 +107,26 @@ void ScenarioResolver::deliverError(ScenarioResolveErrorKind kind,
 
 void ScenarioResolver::finish()
 {
-    if (!m_pending || !m_pending->reply) return;
+    if (!m_pending || !m_pending->reply)
+        return;
     auto* reply = m_pending->reply.data();
     m_pending->bytes += reply->readAll();
     if (m_pending->timedOut)
         return deliverError(ScenarioResolveErrorKind::Timeout,
-                            504,
+                            ControlStatus::GatewayTimeout,
                             QStringLiteral("Scenario download timed out"));
     if (m_pending->tooLarge
         || m_pending->bytes.size() > m_config.maxScenarioArchiveBytes)
-        return deliverError(ScenarioResolveErrorKind::TooLarge,
-                            413,
-                            QStringLiteral("Scenario package exceeds the configured limit"));
+        return deliverError(
+            ScenarioResolveErrorKind::TooLarge,
+            ControlStatus::PayloadTooLarge,
+            QStringLiteral("Scenario package exceeds the configured limit"));
     const auto httpStatus
         = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (reply->error() != QNetworkReply::NoError || httpStatus < 200
-        || httpStatus >= 300)
+    if (reply->error() != QNetworkReply::NoError
+        || httpStatus < ControlStatus::Ok || httpStatus >= 300)
         return deliverError(ScenarioResolveErrorKind::Network,
-                            502,
+                            ControlStatus::BadGateway,
                             QStringLiteral("Scenario download failed"));
 
     QByteArray xml;
@@ -124,12 +135,16 @@ void ScenarioResolver::finish()
                             m_config.maxScenarioXmlBytes,
                             &xml,
                             &detail))
-        return deliverError(ScenarioResolveErrorKind::Archive, 422, detail);
+        return deliverError(ScenarioResolveErrorKind::Archive,
+                            ControlStatus::UnprocessableContent,
+                            detail);
 
     ResolvedScenario scenario;
     scenario.url = m_pending->url;
     if (!parseScenarioAirplanes(xml, &scenario.airplanes, &detail))
-        return deliverError(ScenarioResolveErrorKind::Xml, 422, detail);
+        return deliverError(ScenarioResolveErrorKind::Xml,
+                            ControlStatus::UnprocessableContent,
+                            detail);
 
     auto callback = std::move(m_pending->callback);
     reply->deleteLater();

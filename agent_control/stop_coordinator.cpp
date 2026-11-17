@@ -10,14 +10,13 @@ StopCoordinator::StopCoordinator(QObject* parent)
     m_timeoutTimer.setSingleShot(true);
     connect(&m_retryTimer, &QTimer::timeout, this, &StopCoordinator::retry);
     connect(&m_timeoutTimer, &QTimer::timeout, this, [this] {
-        abort(504,
-              QStringLiteral(
-                  "Timed out waiting for launch Agent cancellation acknowledgement"));
+        abort(ControlStatus::GatewayTimeout,
+              QStringLiteral("Timed out waiting for launch Agent cancellation "
+                             "acknowledgement"));
     });
 }
 
-void StopCoordinator::configure(int acknowledgementTimeoutMs,
-                                int retryDelayMs)
+void StopCoordinator::configure(int acknowledgementTimeoutMs, int retryDelayMs)
 {
     m_acknowledgementTimeoutMs = acknowledgementTimeoutMs;
     m_retryDelayMs = retryDelayMs;
@@ -33,7 +32,8 @@ bool StopCoordinator::start(qint64 trainId,
     if (active())
     {
         if (error)
-            *error = QStringLiteral("A software stop operation is already active");
+            *error
+                = QStringLiteral("A software stop operation is already active");
         return false;
     }
     for (const auto& launch : launches)
@@ -49,7 +49,7 @@ bool StopCoordinator::start(qint64 trainId,
     m_finish = std::move(finish);
     if (launches.isEmpty())
     {
-        complete({true, 200, QStringLiteral("Accepted")});
+        complete({true, ControlStatus::Ok, QStringLiteral("Accepted")});
         return true;
     }
 
@@ -67,13 +67,12 @@ bool StopCoordinator::start(qint64 trainId,
                         {"hostId", double(launch.hostId)}});
         request.sessionId = session->sessionId;
         request.expiresAtUtc = expires;
-        m_pending.insert(
-            request.messageId,
-            PendingHost{launch.hostId,
-                        session->peer,
-                        launch.launchCommandId,
-                        request,
-                        false});
+        m_pending.insert(request.messageId,
+                         PendingHost{launch.hostId,
+                                     session->peer,
+                                     launch.launchCommandId,
+                                     request,
+                                     false});
     }
     for (const auto& pending : std::as_const(m_pending))
         m_send(pending.peer, pending.request);
@@ -95,16 +94,16 @@ bool StopCoordinator::handle(const AgentProtocol::Message& message)
         return true;
     if (!message.body.value("accepted").toBool())
     {
-        abort(409,
-              message.body.value("message").toString(
-                  QStringLiteral("Launch Agent rejected software cancellation")));
+        abort(ControlStatus::Conflict,
+              message.body.value("message").toString(QStringLiteral(
+                  "Launch Agent rejected software cancellation")));
         return true;
     }
     iterator->accepted = true;
     for (const auto& pending : std::as_const(m_pending))
         if (!pending.accepted)
             return true;
-    complete({true, 200, QStringLiteral("Accepted")});
+    complete({true, ControlStatus::Ok, QStringLiteral("Accepted")});
     return true;
 }
 
@@ -131,7 +130,8 @@ bool StopCoordinator::active() const
 
 void StopCoordinator::retry()
 {
-    // Retries preserve message IDs and therefore remain idempotent on the Agent.
+    // Retries preserve message IDs and therefore remain idempotent on the
+    // Agent.
     for (const auto& pending : std::as_const(m_pending))
         if (!pending.accepted)
             m_send(pending.peer, pending.request);

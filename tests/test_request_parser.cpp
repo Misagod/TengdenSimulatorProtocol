@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <core/control_status.hpp>
 #include <core/request_parser.hpp>
 #include <tests/test_support.hpp>
 
@@ -116,7 +117,7 @@ private slots:
         QVERIFY(!m_parser.parse(controlMessage(topic, validEmi()),
                                 &request,
                                 &error));
-        QCOMPARE(error.code, 400);
+        QCOMPARE(error.code, ControlStatus::BadRequest);
     }
 
     void rejectsMalformedJson()
@@ -126,7 +127,7 @@ private slots:
         ControlRequest request;
         ParseError error;
         QVERIFY(!m_parser.parse(message, &request, &error));
-        QCOMPARE(error.code, 400);
+        QCOMPARE(error.code, ControlStatus::BadRequest);
     }
 
     void rejectsInvalidTrainControls_data()
@@ -188,7 +189,7 @@ private slots:
         QVERIFY(!m_parser.parse(controlMessage("/trainControl", body),
                                 &request,
                                 &error));
-        QCOMPARE(error.code, 400);
+        QCOMPARE(error.code, ControlStatus::BadRequest);
     }
 
     void rejectsEndpointSpecificErrors_data()
@@ -237,7 +238,7 @@ private slots:
         ControlRequest request;
         ParseError error;
         QVERIFY(!m_parser.parse(controlMessage(path, body), &request, &error));
-        QCOMPARE(error.code, 400);
+        QCOMPARE(error.code, ControlStatus::BadRequest);
     }
 
 private:

@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <core/control_status.hpp>
 #include <training/training_manager.hpp>
 
 using namespace TengdenSimulator;
@@ -41,10 +42,10 @@ private slots:
         int status = 0;
         QVERIFY(manager.beginPublish(1, &status, &error));
         QVERIFY(!manager.beginPublish(1, &status, &error));
-        QCOMPARE(status, 409);
+        QCOMPARE(status, ControlStatus::Conflict);
         QVERIFY(manager.beginPublish(2, &status, &error));
         QVERIFY(!manager.beginPublish(3, &status, &error));
-        QCOMPARE(status, 503);
+        QCOMPARE(status, ControlStatus::ServiceUnavailable);
         manager.rollbackPublish(1);
         QVERIFY(manager.beginPublish(3, &status, &error));
     }

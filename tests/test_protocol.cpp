@@ -5,6 +5,7 @@
 #include <agent_protocol/frame_codec.hpp>
 #include <agent_protocol/message_codec.hpp>
 #include <algorithm>
+#include <core/control_status.hpp>
 #include <tengden_simulator_protocol.hpp>
 #include <tests/test_support.hpp>
 
@@ -78,8 +79,8 @@ private slots:
         QVERIFY(!protocol.activate(context, &error));
 
         context = activationContext();
-        context.availableChannels.append(channel(
-            "status-2", "builtin.tcp", "training-center-status"));
+        context.availableChannels.append(
+            channel("status-2", "builtin.tcp", "training-center-status"));
         QVERIFY(!protocol.activate(context, &error));
     }
 
@@ -112,11 +113,12 @@ private slots:
         QCOMPARE(output.completionHandle, DataRelay::RequestHandle(42));
         QCOMPARE(output.message.kind, DataRelay::MessageKind::Error);
         QCOMPARE(output.message.correlationId, input.correlationId);
-        QCOMPARE(output.message.metadata.value("control.status").toInt(), 409);
+        QCOMPARE(output.message.metadata.value("control.status").toInt(),
+                 ControlStatus::Conflict);
         QVERIFY(!output.message.metadata.contains("http.status"));
         const auto body
             = QJsonDocument::fromJson(output.message.payload).object();
-        QCOMPARE(body.value("code").toInt(), 409);
+        QCOMPARE(body.value("code").toInt(), ControlStatus::Conflict);
     }
 
     void httpMetadataAddsHttpResponseFields()
@@ -133,8 +135,10 @@ private slots:
         const auto outputs = protocol.process(input, routeContext());
         QCOMPARE(outputs.size(), 1);
         const auto& metadata = outputs.first().message.metadata;
-        QCOMPARE(metadata.value("control.status").toInt(), 409);
-        QCOMPARE(metadata.value("http.status").toInt(), 409);
+        QCOMPARE(metadata.value("control.status").toInt(),
+                 ControlStatus::Conflict);
+        QCOMPARE(metadata.value("http.status").toInt(),
+                 ControlStatus::Conflict);
         const auto headers = metadata.value("http.headers").toArray();
         QVERIFY(std::any_of(
             headers.cbegin(),
@@ -162,7 +166,7 @@ private slots:
         QCOMPARE(outputs.size(), 1);
         QCOMPARE(
             outputs.first().message.metadata.value("control.status").toInt(),
-            400);
+            ControlStatus::BadRequest);
         QCOMPARE(outputs.first().completionHandle,
                  DataRelay::RequestHandle(42));
     }
@@ -212,7 +216,7 @@ private slots:
         QCOMPARE(outputs.constFirst()
                      .message.metadata.value("control.status")
                      .toInt(),
-                 503);
+                 ControlStatus::ServiceUnavailable);
 
         const auto afterFailure = protocol.process(
             httpRequest("/showTagControl",
@@ -222,7 +226,7 @@ private slots:
         QCOMPARE(afterFailure.constFirst()
                      .message.metadata.value("control.status")
                      .toInt(),
-                 409);
+                 ControlStatus::Conflict);
     }
 
     void publishRejectsRelativeScenarioUrl()
@@ -243,17 +247,17 @@ private slots:
         QCOMPARE(outputs.constFirst()
                      .message.metadata.value("control.status")
                      .toInt(),
-                 400);
+                 ControlStatus::BadRequest);
     }
 
     void publicationBuildsLaunchesForEveryPlane()
     {
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost, 0));
-        const auto archive = storedZip(
-            {{"scenario.xml",
-              scenarioXml(airplaneXml("7696", "1", "first")
-                          + airplaneXml("7696", "2", "second"))}});
+        const auto archive
+            = storedZip({{"scenario.xml",
+                          scenarioXml(airplaneXml("7696", "1", "first")
+                                      + airplaneXml("7696", "2", "second"))}});
         connect(&server, &QTcpServer::newConnection, &server, [&] {
             auto* socket = server.nextPendingConnection();
             connect(socket, &QTcpSocket::readyRead, socket, [socket, archive] {
@@ -320,18 +324,17 @@ private slots:
                             .arg(server.serverPort()));
         publish.insert("scenario", scenario);
 
-        QVERIFY(protocol
-                    .process(httpRequest("/trainControl", publish),
-                             routeContext())
-                    .isEmpty());
+        QVERIFY(
+            protocol
+                .process(httpRequest("/trainControl", publish), routeContext())
+                .isEmpty());
         QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 3000);
         const auto outputs = qvariant_cast<QList<DataRelay::ProtocolOutput>>(
             ready.takeFirst().constFirst());
         QCOMPARE(outputs.size(), 1);
-        QCOMPARE(outputs.first()
-                     .message.metadata.value("control.status")
-                     .toInt(),
-                 503);
+        QCOMPARE(
+            outputs.first().message.metadata.value("control.status").toInt(),
+            ControlStatus::ServiceUnavailable);
         QVERIFY(QString::fromUtf8(outputs.first().message.payload)
                     .contains(QStringLiteral("3002")));
     }
@@ -348,22 +351,25 @@ private slots:
             {
                 auto* socket = server.nextPendingConnection();
                 const auto delay = connectionNumber++ == 0 ? 80 : 10;
-                connect(socket,
-                        &QTcpSocket::readyRead,
-                        socket,
-                        [socket, archive, delay] {
-                            socket->readAll();
-                            QTimer::singleShot(delay, socket, [socket, archive] {
-                                const auto headers
+                connect(
+                    socket,
+                    &QTcpSocket::readyRead,
+                    socket,
+                    [socket, archive, delay] {
+                        socket->readAll();
+                        QTimer::singleShot(delay,
+                                           socket,
+                                           [socket, archive] {
+                                               const auto headers
                                     = QByteArray(
                                           "HTTP/1.1 200 OK\r\nContent-Type: "
                                           "application/zip\r\nContent-Length: ")
                                       + QByteArray::number(archive.size())
                                       + "\r\nConnection: close\r\n\r\n";
-                                socket->write(headers + archive);
-                                socket->disconnectFromHost();
-                            });
-                        });
+                                               socket->write(headers + archive);
+                                               socket->disconnectFromHost();
+                                           });
+                    });
             }
         });
 
@@ -376,28 +382,26 @@ private slots:
                          &DataRelay::IForwardProtocol::outboundReady);
         auto first = validPublish();
         auto firstScenario = first.value("scenario").toObject();
-        firstScenario.insert(
-            "url",
-            QStringLiteral("http://127.0.0.1:%1/first.zip")
-                .arg(server.serverPort()));
+        firstScenario.insert("url",
+                             QStringLiteral("http://127.0.0.1:%1/first.zip")
+                                 .arg(server.serverPort()));
         first.insert("scenario", firstScenario);
         auto second = first;
         second.insert("trainId", 124);
         auto secondScenario = second.value("scenario").toObject();
-        secondScenario.insert(
-            "url",
-            QStringLiteral("http://127.0.0.1:%1/second.zip")
-                .arg(server.serverPort()));
+        secondScenario.insert("url",
+                              QStringLiteral("http://127.0.0.1:%1/second.zip")
+                                  .arg(server.serverPort()));
         second.insert("scenario", secondScenario);
 
-        QVERIFY(protocol
-                    .process(httpRequest("/trainControl", first),
-                             routeContext())
-                    .isEmpty());
-        QVERIFY(protocol
-                    .process(httpRequest("/trainControl", second),
-                             routeContext())
-                    .isEmpty());
+        QVERIFY(
+            protocol
+                .process(httpRequest("/trainControl", first), routeContext())
+                .isEmpty());
+        QVERIFY(
+            protocol
+                .process(httpRequest("/trainControl", second), routeContext())
+                .isEmpty());
         QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 2, 3000);
         for (int index = 0; index < 2; ++index)
         {
@@ -408,7 +412,7 @@ private slots:
             QCOMPARE(outputs.first()
                          .message.metadata.value("control.status")
                          .toInt(),
-                     503);
+                     ControlStatus::ServiceUnavailable);
         }
     }
 
@@ -439,20 +443,20 @@ private slots:
                         QStringLiteral("http://127.0.0.1:%1/pending.zip")
                             .arg(server.serverPort()));
         first.insert("scenario", scenario);
-        QVERIFY(protocol
-                    .process(httpRequest("/trainControl", first),
-                             routeContext())
-                    .isEmpty());
+        QVERIFY(
+            protocol
+                .process(httpRequest("/trainControl", first), routeContext())
+                .isEmpty());
 
         auto second = first;
         second.insert("trainId", 124);
-        const auto outputs = protocol.process(
-            httpRequest("/trainControl", second), routeContext());
+        const auto outputs
+            = protocol.process(httpRequest("/trainControl", second),
+                               routeContext());
         QCOMPARE(outputs.size(), 1);
-        QCOMPARE(outputs.first()
-                     .message.metadata.value("control.status")
-                     .toInt(),
-                 503);
+        QCOMPARE(
+            outputs.first().message.metadata.value("control.status").toInt(),
+            ControlStatus::ServiceUnavailable);
     }
 
     void eventFailuresDoNotProduceResponses_data()

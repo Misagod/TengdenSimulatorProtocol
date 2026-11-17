@@ -77,6 +77,7 @@ add_library(tengden_simulator_protocol_core STATIC
     agent_control/launch_plan.hpp
     agent_control/stop_coordinator.cpp
     agent_control/stop_coordinator.hpp
+    aircraft/ckt0/ckt0_message_encoder.cpp
     aircraft/ckt0/ckt0_message_encoder.hpp
     aircraft/ckt0/protocol_def/FlowControl.h
     configuration/plugin_config.cpp
@@ -86,6 +87,7 @@ add_library(tengden_simulator_protocol_core STATIC
     core/control_request_router.cpp
     core/control_request_router.hpp
     core/control_request.hpp
+    core/control_status.hpp
     core/request_parser.cpp
     core/request_parser.hpp
     core/request_validator.cpp

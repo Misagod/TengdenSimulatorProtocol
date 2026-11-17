@@ -4,9 +4,11 @@
 #include <QList>
 #include <QString>
 #include <core/control_request.hpp>
+#include <core/control_status.hpp>
 #include <memory>
 #include <training/training_aircraft.hpp>
 #include <unordered_map>
+#include <utility>
 
 namespace TengdenSimulator {
 
@@ -14,8 +16,20 @@ struct EncodeOutcome
 {
     bool success = false;
     QList<QByteArray> payloads;
-    int status = 422;
+    int status = ControlStatus::UnprocessableContent;
     QString error;
+
+    static EncodeOutcome accepted(QList<QByteArray> payloads)
+    {
+        return {true, std::move(payloads), ControlStatus::Ok, {}};
+    }
+
+    static EncodeOutcome rejected(QString error,
+                                  int status
+                                  = ControlStatus::UnprocessableContent)
+    {
+        return {false, {}, status, std::move(error)};
+    }
 };
 
 class IAircraftMessageEncoder
@@ -39,7 +53,7 @@ struct EncodedDatagram
 struct EncodeResult
 {
     QList<EncodedDatagram> datagrams;
-    int status = 200;
+    int status = ControlStatus::Ok;
     QString error;
 };
 
@@ -48,9 +62,8 @@ class AircraftEncoderRegistry final
 public:
     bool registerEncoder(std::unique_ptr<IAircraftMessageEncoder> encoder,
                          QString* error = nullptr);
-    EncodeResult encode(
-        const ControlRequest& request,
-        const QList<const TrainingAircraft*>& targets) const;
+    EncodeResult encode(const ControlRequest& request,
+                        const QList<const TrainingAircraft*>& targets) const;
 
 private:
     std::unordered_map<quint32, std::unique_ptr<IAircraftMessageEncoder>>

@@ -1,13 +1,14 @@
 #pragma once
 
 #include <core/control_request.hpp>
+#include <core/control_status.hpp>
 #include <datarelay/types.hpp>
 
 namespace TengdenSimulator {
 
 struct ParseError
 {
-    int code = 400;
+    int code = ControlStatus::BadRequest;
     QString message;
 };
 

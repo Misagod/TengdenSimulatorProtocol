@@ -6,6 +6,7 @@
 #include <QTimer>
 #include <agent_control/agent_registry.hpp>
 #include <agent_control/launch_plan.hpp>
+#include <core/control_status.hpp>
 #include <functional>
 
 namespace TengdenSimulator {
@@ -19,7 +20,7 @@ struct ActiveAgentLaunch
 struct LaunchCoordinationResult
 {
     bool accepted = false;
-    int status = 500;
+    int status = ControlStatus::InternalServerError;
     QString message;
     QList<ActiveAgentLaunch> launches;
 };

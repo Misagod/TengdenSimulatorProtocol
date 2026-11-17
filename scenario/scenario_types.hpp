@@ -3,6 +3,7 @@
 #include <QList>
 #include <QString>
 #include <QUrl>
+#include <core/control_status.hpp>
 #include <optional>
 
 namespace TengdenSimulator {
@@ -111,7 +112,7 @@ enum class ScenarioResolveErrorKind
 struct ScenarioResolveError
 {
     ScenarioResolveErrorKind kind = ScenarioResolveErrorKind::Network;
-    int status = 502;
+    int status = ControlStatus::BadGateway;
     QString message;
 };
 

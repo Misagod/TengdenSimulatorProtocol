@@ -34,18 +34,22 @@ bool RequestParser::parse(const DataRelay::MessageEnvelope& message,
                           ParseError* error) const
 {
     if (!request)
-        return fail(error, 500, QStringLiteral("Internal error"));
+        return fail(error,
+                    ControlStatus::InternalServerError,
+                    QStringLiteral("Internal error"));
     if (error)
         *error = {};
 
     if (!supportsTopic(message.topic))
-        return fail(error, 400, QStringLiteral("Unsupported control topic"));
+        return fail(error,
+                    ControlStatus::BadRequest,
+                    QStringLiteral("Unsupported control topic"));
 
     QJsonParseError jsonError;
     const auto document = QJsonDocument::fromJson(message.payload, &jsonError);
     if (jsonError.error != QJsonParseError::NoError || !document.isObject())
         return fail(error,
-                    400,
+                    ControlStatus::BadRequest,
                     QStringLiteral("Request body must be a JSON object: %1")
                         .arg(jsonError.errorString()));
 
@@ -53,7 +57,7 @@ bool RequestParser::parse(const DataRelay::MessageEnvelope& message,
     if (!validateRequest(message.topic, document.object(), request, &detail))
         return fail(
             error,
-            400,
+            ControlStatus::BadRequest,
             detail.isEmpty() ? QStringLiteral("Invalid request body") : detail);
     return true;
 }

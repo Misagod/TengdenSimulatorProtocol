@@ -3,6 +3,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QUuid>
+#include <core/control_status.hpp>
 #include <core/response_factory.hpp>
 
 namespace TengdenSimulator {
@@ -14,8 +15,9 @@ DataRelay::ProtocolOutput controlResponse(
     const QString& message)
 {
     DataRelay::MessageEnvelope response;
-    response.kind = status >= 400 ? DataRelay::MessageKind::Error
-                                  : DataRelay::MessageKind::Response;
+    response.kind = status >= ControlStatus::BadRequest
+                        ? DataRelay::MessageKind::Error
+                        : DataRelay::MessageKind::Response;
     response.messageId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     response.correlationId = request.correlationId;
     response.timestampUtc = QDateTime::currentDateTimeUtc();
