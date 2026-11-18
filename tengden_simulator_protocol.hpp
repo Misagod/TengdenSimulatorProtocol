@@ -31,6 +31,29 @@ public:
         const DataRelay::RouteContext& context) override;
 
 private:
+    QList<DataRelay::ProtocolOutput> processControlMessage(
+        const DataRelay::MessageEnvelope& message,
+        const DataRelay::RouteContext& context);
+    QList<DataRelay::ProtocolOutput> processTrainingPublish(
+        const TrainControlRequest& request,
+        const DataRelay::MessageEnvelope& message,
+        const DataRelay::RouteContext& context,
+        bool canRespond);
+    QList<DataRelay::ProtocolOutput> processTrainingStop(
+        const TrainControlRequest& request,
+        const DataRelay::MessageEnvelope& message,
+        const DataRelay::RouteContext& context,
+        bool canRespond);
+    QList<DataRelay::ProtocolOutput> processSoftwareRestart(
+        const DataRelay::MessageEnvelope& message,
+        const DataRelay::RouteContext& context,
+        bool canRespond);
+    QList<DataRelay::ProtocolOutput> processSimulatorCommand(
+        const ControlRequest& request,
+        const RoutedControlRequest& routed,
+        const DataRelay::MessageEnvelope& message,
+        const DataRelay::RouteContext& context,
+        bool canRespond);
     QString allowedUdpTarget(const DataRelay::RouteContext& context) const;
     QList<DataRelay::ProtocolOutput> encodedOutputs(
         const DataRelay::MessageEnvelope& message,

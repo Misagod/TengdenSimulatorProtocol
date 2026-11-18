@@ -504,6 +504,15 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
     if (route.source.instanceId == m_telemetryTargetId
         && route.source.pluginId == QStringLiteral("builtin.udp"))
         return processTelemetryBytes(message, route);
+
+    return processControlMessage(message, route);
+}
+
+QList<DataRelay::ProtocolOutput>
+TengdenSimulatorProtocol::processControlMessage(
+    const DataRelay::MessageEnvelope& message,
+    const DataRelay::RouteContext& route)
+{
     if (message.kind != DataRelay::MessageKind::Request
         && message.kind != DataRelay::MessageKind::Event)
         return {};
@@ -526,97 +535,7 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
     }
     const auto* train = std::get_if<TrainControlRequest>(&request);
     if (train && train->state == 1)
-    {
-        for (const auto& aircraft : train->aircraft)
-        {
-            if (!m_encoders.supports(aircraft.code.typeCode,
-                                     ControlRequestKind::TrainControl))
-            {
-                if (!canRespond)
-                    return {};
-                return {controlResponse(
-                    message,
-                    route.requestHandle,
-                    ControlStatus::NotImplemented,
-                    QStringLiteral("No simulator encoder supports aircraft %1 "
-                                   "with typeCode %2")
-                        .arg(aircraft.planeId)
-                        .arg(normalizedHexCode(aircraft.code.typeCode)))};
-            }
-        }
-        QString detail;
-        int status = ControlStatus::Conflict;
-        if (!m_training.beginPublish(train->trainId, &status, &detail))
-        {
-            if (!canRespond)
-                return {};
-            return {
-                controlResponse(message, route.requestHandle, status, detail)};
-        }
-        const auto target = allowedUdpTarget(route);
-        if (target.isEmpty())
-        {
-            m_training.rollbackPublish(train->trainId);
-            if (!canRespond)
-                return {};
-            return {controlResponse(
-                message,
-                route.requestHandle,
-                ControlStatus::InternalServerError,
-                QStringLiteral(
-                    "Configured UDP target is not allowed by this route"))};
-        }
-
-        auto resolveConfig = m_config;
-        if (message.deadlineUtc.isValid())
-        {
-            const auto downloadBudget
-                = QDateTime::currentDateTimeUtc().msecsTo(message.deadlineUtc)
-                  - m_config.agentAckTimeoutMs - 500;
-            if (downloadBudget < 1)
-            {
-                m_training.rollbackPublish(train->trainId);
-                if (!canRespond)
-                    return {};
-                return {controlResponse(
-                    message,
-                    route.requestHandle,
-                    ControlStatus::GatewayTimeout,
-                    QStringLiteral("Request deadline leaves no time for Agent "
-                                   "acknowledgement"))};
-            }
-            resolveConfig.downloadTimeoutMs
-                = qMin(resolveConfig.downloadTimeoutMs, int(downloadBudget));
-        }
-
-        auto* item = new TrainingContext(train->trainId, m_config, this);
-        item->resolver.configure(resolveConfig);
-        item->pendingPublish = PendingPublish{*train,
-                                              message,
-                                              route.requestHandle,
-                                              target,
-                                              canRespond};
-        m_contexts.insert(train->trainId, item);
-        const auto url = QUrl(
-            train->source.value("scenario").toObject().value("url").toString());
-        if (!item->resolver.resolve(
-                url,
-                [this, trainId = train->trainId](ScenarioResolveResult result) {
-                    finishPublish(trainId, std::move(result));
-                },
-                &detail))
-        {
-            m_training.rollbackPublish(train->trainId);
-            removeContext(train->trainId);
-            if (!canRespond)
-                return {};
-            return {controlResponse(message,
-                                    route.requestHandle,
-                                    ControlStatus::BadRequest,
-                                    detail)};
-        }
-        return {};
-    }
+        return processTrainingPublish(*train, message, route, canRespond);
 
     const auto trainId = requestTrainId(request);
     QString stateError;
@@ -654,71 +573,216 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::process(
                                 routeError)};
     }
 
-    if (routed.action == ControlAction::StopTraining)
+    switch (routed.action)
     {
-        auto* item = context(trainId);
-        if (!item)
+    case ControlAction::StopTraining:
+        if (!train)
         {
             if (!canRespond)
                 return {};
-            return {
-                controlResponse(message,
+            return {controlResponse(message,
+                                    route.requestHandle,
+                                    ControlStatus::InternalServerError,
+                                    QStringLiteral(
+                                        "Stop action requires train control"))};
+        }
+        return processTrainingStop(*train, message, route, canRespond);
+    case ControlAction::RestartSoftware:
+        return processSoftwareRestart(message, route, canRespond);
+    case ControlAction::SimulatorCommand:
+        return processSimulatorCommand(
+            request, routed, message, route, canRespond);
+    case ControlAction::PublishTraining:
+        if (!canRespond)
+            return {};
+        return {controlResponse(message,
                                 route.requestHandle,
-                                ControlStatus::Conflict,
-                                QStringLiteral("Training context is missing"))};
-        }
-        if (!m_training.beginStop(trainId, &stateError))
-        {
-            if (!canRespond)
-                return {};
-            return {controlResponse(message,
-                                    route.requestHandle,
-                                    ControlStatus::Conflict,
-                                    stateError)};
-        }
-        item->pendingStop = PendingStop{*train,
-                                        message,
-                                        route.requestHandle,
-                                        QString(),
-                                        canRespond};
-        QString detail;
-        if (!item->stopCoordinator.start(
-                trainId,
-                item->activeAgentLaunches,
-                m_agents,
-                [this](const QString& peer,
-                       const AgentProtocol::Message& agentMessage) {
-                    emit outboundReady({agentOutput(peer, agentMessage)});
-                },
-                [this, trainId](StopCoordinationResult stopResult) {
-                    finishAgentStop(trainId, std::move(stopResult));
-                },
-                &detail))
-        {
-            item->pendingStop.reset();
-            QString ignored;
-            m_training.restoreActive(trainId, &ignored);
-            if (!canRespond)
-                return {};
-            return {controlResponse(message,
-                                    route.requestHandle,
-                                    ControlStatus::ServiceUnavailable,
-                                    detail)};
-        }
-        return {};
+                                ControlStatus::InternalServerError,
+                                QStringLiteral(
+                                    "Publish action was not dispatched"))};
     }
+    return {};
+}
 
-    if (routed.action == ControlAction::RestartSoftware)
+QList<DataRelay::ProtocolOutput>
+TengdenSimulatorProtocol::processTrainingPublish(
+    const TrainControlRequest& request,
+    const DataRelay::MessageEnvelope& message,
+    const DataRelay::RouteContext& route,
+    bool canRespond)
+{
+    for (const auto& aircraft : request.aircraft)
     {
+        if (!m_encoders.supports(aircraft.code.typeCode,
+                                 ControlRequestKind::TrainControl))
+        {
+            if (!canRespond)
+                return {};
+            return {controlResponse(
+                message,
+                route.requestHandle,
+                ControlStatus::NotImplemented,
+                QStringLiteral("No simulator encoder supports aircraft %1 "
+                               "with typeCode %2")
+                    .arg(aircraft.planeId)
+                    .arg(normalizedHexCode(aircraft.code.typeCode)))};
+        }
+    }
+    QString detail;
+    int status = ControlStatus::Conflict;
+    if (!m_training.beginPublish(request.trainId, &status, &detail))
+    {
+        if (!canRespond)
+            return {};
+        return {controlResponse(message, route.requestHandle, status, detail)};
+    }
+    const auto target = allowedUdpTarget(route);
+    if (target.isEmpty())
+    {
+        m_training.rollbackPublish(request.trainId);
         if (!canRespond)
             return {};
         return {controlResponse(
             message,
             route.requestHandle,
-            ControlStatus::NotImplemented,
+            ControlStatus::InternalServerError,
             QStringLiteral(
-                "Launch Agent software restart is not implemented"))};
+                "Configured UDP target is not allowed by this route"))};
     }
+
+    auto resolveConfig = m_config;
+    if (message.deadlineUtc.isValid())
+    {
+        const auto downloadBudget
+            = QDateTime::currentDateTimeUtc().msecsTo(message.deadlineUtc)
+              - m_config.agentAckTimeoutMs - 500;
+        if (downloadBudget < 1)
+        {
+            m_training.rollbackPublish(request.trainId);
+            if (!canRespond)
+                return {};
+            return {controlResponse(
+                message,
+                route.requestHandle,
+                ControlStatus::GatewayTimeout,
+                QStringLiteral("Request deadline leaves no time for Agent "
+                               "acknowledgement"))};
+        }
+        resolveConfig.downloadTimeoutMs
+            = qMin(resolveConfig.downloadTimeoutMs, int(downloadBudget));
+    }
+
+    auto* item = new TrainingContext(request.trainId, m_config, this);
+    item->resolver.configure(resolveConfig);
+    item->pendingPublish = PendingPublish{request,
+                                          message,
+                                          route.requestHandle,
+                                          target,
+                                          canRespond};
+    m_contexts.insert(request.trainId, item);
+    const auto url = QUrl(
+        request.source.value("scenario").toObject().value("url").toString());
+    if (!item->resolver.resolve(
+            url,
+            [this, trainId = request.trainId](ScenarioResolveResult result) {
+                finishPublish(trainId, std::move(result));
+            },
+            &detail))
+    {
+        m_training.rollbackPublish(request.trainId);
+        removeContext(request.trainId);
+        if (!canRespond)
+            return {};
+        return {controlResponse(message,
+                                route.requestHandle,
+                                ControlStatus::BadRequest,
+                                detail)};
+    }
+    return {};
+}
+
+QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::processTrainingStop(
+    const TrainControlRequest& request,
+    const DataRelay::MessageEnvelope& message,
+    const DataRelay::RouteContext& route,
+    bool canRespond)
+{
+    auto* item = context(request.trainId);
+    if (!item)
+    {
+        if (!canRespond)
+            return {};
+        return {controlResponse(message,
+                                route.requestHandle,
+                                ControlStatus::Conflict,
+                                QStringLiteral("Training context is missing"))};
+    }
+    QString stateError;
+    if (!m_training.beginStop(request.trainId, &stateError))
+    {
+        if (!canRespond)
+            return {};
+        return {controlResponse(message,
+                                route.requestHandle,
+                                ControlStatus::Conflict,
+                                stateError)};
+    }
+    item->pendingStop = PendingStop{request,
+                                    message,
+                                    route.requestHandle,
+                                    QString(),
+                                    canRespond};
+    QString detail;
+    if (!item->stopCoordinator.start(
+            request.trainId,
+            item->activeAgentLaunches,
+            m_agents,
+            [this](const QString& peer,
+                   const AgentProtocol::Message& agentMessage) {
+                emit outboundReady({agentOutput(peer, agentMessage)});
+            },
+            [this, trainId = request.trainId](StopCoordinationResult result) {
+                finishAgentStop(trainId, std::move(result));
+            },
+            &detail))
+    {
+        item->pendingStop.reset();
+        QString ignored;
+        m_training.restoreActive(request.trainId, &ignored);
+        if (!canRespond)
+            return {};
+        return {controlResponse(message,
+                                route.requestHandle,
+                                ControlStatus::ServiceUnavailable,
+                                detail)};
+    }
+    return {};
+}
+
+QList<DataRelay::ProtocolOutput>
+TengdenSimulatorProtocol::processSoftwareRestart(
+    const DataRelay::MessageEnvelope& message,
+    const DataRelay::RouteContext& route,
+    bool canRespond)
+{
+    if (!canRespond)
+        return {};
+    return {controlResponse(
+        message,
+        route.requestHandle,
+        ControlStatus::NotImplemented,
+        QStringLiteral("Launch Agent software restart is not implemented"))};
+}
+
+QList<DataRelay::ProtocolOutput>
+TengdenSimulatorProtocol::processSimulatorCommand(
+    const ControlRequest& request,
+    const RoutedControlRequest& routed,
+    const DataRelay::MessageEnvelope& message,
+    const DataRelay::RouteContext& route,
+    bool canRespond)
+{
+    const auto trainId = requestTrainId(request);
 
     // encode simulator internal protocol
     auto* item = context(trainId);

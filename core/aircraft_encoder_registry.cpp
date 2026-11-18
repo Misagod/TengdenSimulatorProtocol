@@ -60,7 +60,7 @@ EncodeResult AircraftEncoderRegistry::encode(
         const auto outcome = found->second->encode(request, *target);
         if (!outcome.success)
         {
-            result.status = outcome.status;
+            result.status = ControlStatus::UnprocessableContent;
             result.error
                 = outcome.error.isEmpty()
                       ? QStringLiteral("Aircraft encoder rejected request")

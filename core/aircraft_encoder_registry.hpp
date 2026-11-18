@@ -22,19 +22,16 @@ struct EncodeOutcome
 {
     bool success = false;
     QList<EncodedPayload> payloads;
-    int status = ControlStatus::UnprocessableContent;
     QString error;
 
     static EncodeOutcome accepted(QList<EncodedPayload> payloads)
     {
-        return {true, std::move(payloads), ControlStatus::Ok, {}};
+        return {true, std::move(payloads), {}};
     }
 
-    static EncodeOutcome rejected(QString error,
-                                  int status
-                                  = ControlStatus::UnprocessableContent)
+    static EncodeOutcome rejected(QString error)
     {
-        return {false, {}, status, std::move(error)};
+        return {false, {}, std::move(error)};
     }
 };
 
