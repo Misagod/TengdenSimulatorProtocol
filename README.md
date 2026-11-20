@@ -6,11 +6,11 @@ This repository builds the bidirectional DataRelay plugin
 builds a catalog of every participating aircraft, coordinates software startup
 on every participating host, and routes later commands to the correct aircraft.
 
-The Tengden multicast wire format has not yet been supplied. Training start
-and end still coordinate Agents without emitting simulator datagrams; other
-simulator-control messages return HTTP 501 until an encoder is registered for
-the target aircraft type. The remaining wire-format work is isolated behind
-the `IAircraftMessageEncoder` interface and `AircraftEncoderRegistry`.
+The Tengden aircraft-simulator multicast wire format is isolated behind the
+`IAircraftMessageEncoder` interface and `AircraftEncoderRegistry`. Training
+start and end coordinate Agents without emitting aircraft-simulator
+datagrams. The simulation engine has a separate fixed initialization message
+and multicast channel.
 
 ## Protocol configuration
 
@@ -67,6 +67,8 @@ accepts values from 1 through 256.
 The rule boundary must contain exactly these labeled channels:
 
 - One `builtin.udp` channel with `{ "role": "tengden-simulator" }`.
+- One multicast `builtin.udp` channel with
+  `{ "role": "simulation-engine" }`.
 - One `builtin.tcp` server channel with `{ "role": "launch-agent" }`.
 - One `builtin.tcp` client channel with
   `{ "role": "training-center-status" }`.
@@ -97,6 +99,11 @@ The plugin accepts canonical topics `/trainControl`, `/sendWeather`,
 `/sendEmergency`. Topics are exact and case-sensitive. Requests receive a JSON
 response through their DataRelay completion handle; Events are processed
 without an upstream response.
+
+When an active training receives `state=2`, the plugin sends the fixed
+14-byte ASCII payload `Initialization` once to the `simulation-engine`
+multicast channel. This engine message is independent of the per-aircraft
+simulator protocol and is not duplicated when a training has multiple planes.
 
 ## Launch Agent deployment
 

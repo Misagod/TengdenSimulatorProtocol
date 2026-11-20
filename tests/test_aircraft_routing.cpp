@@ -4,6 +4,7 @@
 #include <core/control_request_router.hpp>
 #include <core/control_status.hpp>
 #include <core/request_validator.hpp>
+#include <engine/engine_message_encoder.hpp>
 #include <tests/test_support.hpp>
 #include <training/training_aircraft.hpp>
 
@@ -193,6 +194,33 @@ private slots:
         const auto missing = unsupported.encode(request, targets);
         QCOMPARE(missing.status, ControlStatus::NotImplemented);
         QVERIFY(missing.datagrams.isEmpty());
+    }
+
+    void stateTwoSeparatesEngineAndAircraftMessages()
+    {
+        const auto active = activeTraining();
+        const auto& aircraft = active.aircraft.all().constFirst();
+        TrainControlRequest train;
+        train.trainId = active.trainId;
+        train.state = 2;
+        const ControlRequest request = train;
+
+        Ckt0MessageEncoder aircraftEncoder;
+        const auto aircraftResult = aircraftEncoder.encode(request, aircraft);
+        QVERIFY(aircraftResult.success);
+        QCOMPARE(aircraftResult.payloads.size(), 1);
+        QCOMPARE(aircraftResult.payloads.constFirst().payload,
+                 QByteArray("FlowControl"));
+        QCOMPARE(aircraftResult.payloads.constFirst().delayMs, 3000);
+
+        EngineMessageEncoder engineEncoder;
+        const auto enginePayload = engineEncoder.encode(request);
+        QVERIFY(enginePayload.has_value());
+        QCOMPARE(enginePayload->size(), 14);
+        QCOMPARE(*enginePayload, QByteArray("Initialization"));
+
+        train.state = 3;
+        QVERIFY(!engineEncoder.encode(ControlRequest{train}).has_value());
     }
 };
 

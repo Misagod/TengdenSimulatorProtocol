@@ -63,6 +63,7 @@ bool TengdenSimulatorProtocol::activate(
     QString* error)
 {
     QList<DataRelay::ChannelDescriptor> targets;
+    QList<DataRelay::ChannelDescriptor> engineTargets;
     QList<DataRelay::ChannelDescriptor> agents;
     QList<DataRelay::ChannelDescriptor> statusTargets;
     QList<DataRelay::ChannelDescriptor> telemetrySources;
@@ -71,6 +72,10 @@ bool TengdenSimulatorProtocol::activate(
             && channel.labels.value("role").toString()
                    == QStringLiteral("tengden-simulator"))
             targets.append(channel);
+        else if (channel.pluginId == QStringLiteral("builtin.udp")
+                 && channel.labels.value("role").toString()
+                        == QStringLiteral("simulation-engine"))
+            engineTargets.append(channel);
         else if (channel.pluginId == QStringLiteral("builtin.tcp")
                  && channel.labels.value("role").toString()
                         == QStringLiteral("launch-agent"))
@@ -83,13 +88,15 @@ bool TengdenSimulatorProtocol::activate(
                  && channel.labels.value("role").toString()
                         == QStringLiteral("tengden-telemetry"))
             telemetrySources.append(channel);
-    if (targets.size() != 1 || agents.size() != 1 || statusTargets.size() != 1
+    if (targets.size() != 1 || engineTargets.size() != 1
+        || agents.size() != 1 || statusTargets.size() != 1
         || telemetrySources.size() != 1)
     {
         if (error)
             *error = QStringLiteral(
                          "Tengden Simulator Protocol requires exactly one UDP "
-                         "role=tengden-simulator channel and one TCP "
+                         "role=tengden-simulator channel, one UDP "
+                         "role=simulation-engine channel and one TCP "
                          "role=launch-agent channel and one TCP client "
                          "role=training-center-status channel and one UDP "
                          "role=tengden-telemetry channel in rule %1")
@@ -97,10 +104,23 @@ bool TengdenSimulatorProtocol::activate(
         return false;
     }
     m_udpTargetId = targets.constFirst().instanceId;
+    m_engineTargetId = engineTargets.constFirst().instanceId;
     m_agentTargetId = agents.constFirst().instanceId;
     m_statusTargetId = statusTargets.constFirst().instanceId;
     m_telemetryTargetId = telemetrySources.constFirst().instanceId;
     return true;
+}
+
+QString TengdenSimulatorProtocol::allowedEngineTarget(
+    const DataRelay::RouteContext& route) const
+{
+    for (const auto& channel : route.allowedTargets)
+        if (channel.instanceId == m_engineTargetId
+            && channel.pluginId == QStringLiteral("builtin.udp")
+            && channel.labels.value("role").toString()
+                   == QStringLiteral("simulation-engine"))
+            return channel.instanceId;
+    return {};
 }
 
 QString TengdenSimulatorProtocol::allowedUdpTarget(
@@ -166,6 +186,24 @@ DataRelay::ProtocolOutput TengdenSimulatorProtocol::encodedDatagramOutput(
            {"planeId", double(datagram.planeId)},
            {"typeCode", normalizedHexCode(datagram.aircraft.typeCode)},
            {"planeCode", normalizedHexCode(datagram.aircraft.planeCode)}};
+    DataRelay::ProtocolOutput output;
+    output.message = std::move(outbound);
+    output.targetChannelId = target;
+    return output;
+}
+
+DataRelay::ProtocolOutput TengdenSimulatorProtocol::engineDatagramOutput(
+    qint64 trainId,
+    const QByteArray& payload,
+    const QString& target) const
+{
+    DataRelay::MessageEnvelope outbound;
+    outbound.kind = DataRelay::MessageKind::Event;
+    outbound.payload = payload;
+    outbound.messageId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    outbound.timestampUtc = QDateTime::currentDateTimeUtc();
+    outbound.metadata = {{"trainId", double(trainId)},
+                         {"messageType", "engine-initialization"}};
     DataRelay::ProtocolOutput output;
     output.message = std::move(outbound);
     output.targetChannelId = target;
@@ -812,14 +850,43 @@ TengdenSimulatorProtocol::processSimulatorCommand(
                 "Configured UDP target is not allowed by this route"))};
     }
 
-    return encodedOutputs(message,
-                          route.requestHandle,
-                          canRespond,
-                          target,
-                          encoded,
-                          ControlStatus::Ok,
-                          QStringLiteral("Accepted"),
-                          item);
+    const auto enginePayload = m_engineEncoder.encode(request);
+    QString engineTarget;
+    if (enginePayload)
+    {
+        engineTarget = allowedEngineTarget(route);
+        if (engineTarget.isEmpty())
+        {
+            if (!canRespond)
+                return {};
+            return {controlResponse(
+                message,
+                route.requestHandle,
+                ControlStatus::InternalServerError,
+                QStringLiteral(
+                    "Configured simulation engine UDP target is not allowed "
+                    "by this route"))};
+        }
+    }
+
+    auto outputs = encodedOutputs(message,
+                                  route.requestHandle,
+                                  false,
+                                  target,
+                                  encoded,
+                                  ControlStatus::Ok,
+                                  QStringLiteral("Accepted"),
+                                  item);
+    if (enginePayload)
+        outputs.append(engineDatagramOutput(trainId,
+                                            *enginePayload,
+                                            engineTarget));
+    if (canRespond)
+        outputs.append(controlResponse(message,
+                                       route.requestHandle,
+                                       ControlStatus::Ok,
+                                       QStringLiteral("Accepted")));
+    return outputs;
 }
 
 }  // namespace TengdenSimulator

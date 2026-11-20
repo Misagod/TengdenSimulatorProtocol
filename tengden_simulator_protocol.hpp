@@ -8,6 +8,7 @@
 #include <core/control_request_router.hpp>
 #include <core/request_parser.hpp>
 #include <datarelay/plugin_api.hpp>
+#include <engine/engine_message_encoder.hpp>
 #include <training/software_status_reporter.hpp>
 #include <training/training_context.hpp>
 #include <training/training_manager.hpp>
@@ -55,6 +56,7 @@ private:
         const DataRelay::RouteContext& context,
         bool canRespond);
     QString allowedUdpTarget(const DataRelay::RouteContext& context) const;
+    QString allowedEngineTarget(const DataRelay::RouteContext& context) const;
     QList<DataRelay::ProtocolOutput> encodedOutputs(
         const DataRelay::MessageEnvelope& message,
         DataRelay::RequestHandle completionHandle,
@@ -66,6 +68,10 @@ private:
         TrainingContext* delayedContext);
     DataRelay::ProtocolOutput encodedDatagramOutput(
         const EncodedDatagram& datagram,
+        const QString& target) const;
+    DataRelay::ProtocolOutput engineDatagramOutput(
+        qint64 trainId,
+        const QByteArray& payload,
         const QString& target) const;
     TrainingContext* context(qint64 trainId) const;
     void removeContext(qint64 trainId);
@@ -88,11 +94,13 @@ private:
     RequestParser m_parser;
     ControlRequestRouter m_requestRouter;
     AircraftEncoderRegistry m_encoders;
+    EngineMessageEncoder m_engineEncoder;
     TrainingManager m_training;
     AgentRegistry m_agents;
     SoftwareStatusReporter m_statusReporter;
     QHash<qint64, TrainingContext*> m_contexts;
     QString m_udpTargetId;
+    QString m_engineTargetId;
     QString m_agentTargetId;
     QString m_statusTargetId;
     QString m_telemetryTargetId;

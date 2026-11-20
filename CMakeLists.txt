@@ -92,6 +92,9 @@ add_library(tengden_simulator_protocol_core STATIC
     aircraft/ckt0/ckt0_message_encoder.cpp
     aircraft/ckt0/ckt0_message_encoder.hpp
     aircraft/ckt0/protocol_def/FlowControl.h
+    engine/engine_message_encoder.cpp
+    engine/engine_message_encoder.hpp
+    engine/protocol_def/Initialization.h
     configuration/plugin_config.cpp
     configuration/plugin_config.hpp
     core/aircraft_encoder_registry.cpp
@@ -124,7 +127,6 @@ add_library(tengden_simulator_protocol_core STATIC
     training/training_context.hpp
     training/training_manager.cpp
     training/training_manager.hpp
-    aircraft/ckt0/protocol_def/Initialization.h
 )
 target_include_directories(tengden_simulator_protocol_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}")

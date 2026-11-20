@@ -162,6 +162,8 @@ inline DataRelay::RouteContext routeContext(
     context.allowedTargets.append(
         channel("udp-1", "builtin.udp", "tengden-simulator"));
     context.allowedTargets.append(
+        channel("engine-1", "builtin.udp", "simulation-engine"));
+    context.allowedTargets.append(
         channel("agent-1", "builtin.tcp", "launch-agent"));
     context.allowedTargets.append(
         channel("status-1", "builtin.tcp", "training-center-status"));
@@ -177,6 +179,8 @@ inline DataRelay::ProtocolActivationContext activationContext()
     context.availableChannels.append(channel("http-1", "builtin.http"));
     context.availableChannels.append(
         channel("udp-1", "builtin.udp", "tengden-simulator"));
+    context.availableChannels.append(
+        channel("engine-1", "builtin.udp", "simulation-engine"));
     context.availableChannels.append(
         channel("agent-1", "builtin.tcp", "launch-agent"));
     context.availableChannels.append(

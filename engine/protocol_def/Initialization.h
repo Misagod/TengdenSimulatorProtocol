@@ -1,10 +1,8 @@
 #pragma once
 
-#include <qnamespace.h>
-
 #include <array>
-namespace TengdenSimulator {
-namespace Ctk0 {
+
+namespace TengdenSimulator::SimulationEngine {
 
 struct Initialization
 {
@@ -24,5 +22,6 @@ struct Initialization
                                       'n'};
 };
 
-}  // namespace Ctk0
-}  // namespace TengdenSimulator
+static_assert(Initialization{}.magicWord.size() == 14);
+
+}  // namespace TengdenSimulator::SimulationEngine
