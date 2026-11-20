@@ -22,8 +22,7 @@ void StopCoordinator::configure(int acknowledgementTimeoutMs, int retryDelayMs)
     m_retryDelayMs = retryDelayMs;
 }
 
-bool StopCoordinator::start(qint64 trainId,
-                            const QList<ActiveAgentLaunch>& launches,
+bool StopCoordinator::start(const QList<ActiveAgentLaunch>& launches,
                             const AgentRegistry& registry,
                             Send send,
                             Finish finish,
@@ -62,9 +61,7 @@ bool StopCoordinator::start(qint64 trainId,
         const auto* session = registry.online(launch.hostId);
         auto request = AgentProtocol::makeMessage(
             QStringLiteral("launch.cancel"),
-            QJsonObject{{"launchCommandId", launch.launchCommandId},
-                        {"trainId", double(trainId)},
-                        {"hostId", double(launch.hostId)}});
+            QJsonObject{{"launchCommandId", launch.launchCommandId}});
         request.sessionId = session->sessionId;
         request.expiresAtUtc = expires;
         m_pending.insert(request.messageId,
@@ -88,7 +85,7 @@ bool StopCoordinator::handle(const AgentProtocol::Message& message)
     auto iterator = m_pending.find(message.correlationId);
     if (iterator == m_pending.end())
         return false;
-    if (qint64(message.body.value("hostId").toDouble(-1)) != iterator->hostId
+    if (message.sessionId != iterator->request.sessionId
         || message.body.value("launchCommandId").toString()
                != iterator->launchCommandId)
         return true;

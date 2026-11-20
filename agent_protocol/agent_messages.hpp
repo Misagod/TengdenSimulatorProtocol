@@ -7,7 +7,7 @@
 namespace TengdenSimulator::AgentProtocol {
 
 inline constexpr auto ProtocolName = "tengden-launch-agent";
-inline constexpr int ProtocolVersion = 1;
+inline constexpr int ProtocolVersion = 2;
 inline constexpr qsizetype DefaultMaximumFrameBytes = 1024 * 1024;
 
 struct Message

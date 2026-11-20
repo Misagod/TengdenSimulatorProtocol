@@ -251,6 +251,15 @@ inline QJsonObject validPublish()
                            {"ipv4Addr", "192.0.2.10"},
                            {"proxyPort", 8081},
                            {"soft", QJsonArray{software}}};
+    auto engineSoftware = software;
+    engineSoftware.insert("id", 4100);
+    engineSoftware.insert("name", "Engine control");
+    engineSoftware.insert("path", "C:/app/engine.exe");
+    const QJsonObject engineHost{{"id", 3001},
+                                 {"name", "Host"},
+                                 {"ipv4Addr", "192.0.2.10"},
+                                 {"proxyPort", 8081},
+                                 {"soft", QJsonArray{engineSoftware}}};
     const QJsonObject seat{
         {"id", 2001},
         {"name", "Pilot seat"},
@@ -258,7 +267,7 @@ inline QJsonObject validPublish()
         {"user", QJsonArray{QJsonObject{{"id", 5001}, {"name", "Operator"}}}}};
     const QJsonObject engineSeat{{"id", 2100},
                                  {"name", "Engine seat"},
-                                 {"hosts", QJsonArray{host}},
+                                 {"hosts", QJsonArray{engineHost}},
                                  {"user", QJsonArray{}}};
     const QJsonObject plane{{"planeId", 1001},
                             {"typeCode", "7696"},

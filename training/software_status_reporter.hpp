@@ -16,6 +16,7 @@ struct SoftwareStatusTarget
     qint64 trainId = 0;
     qint64 planeId = 0;
     qint64 hostId = 0;
+    QString launchCommandId;
     qint64 seatId = 0;
     qint64 softwareId = 0;
 };
@@ -31,6 +32,7 @@ public:
     void configure(int intervalMs, HostOnline hostOnline, Send send);
     void addTraining(
         const LaunchPlan& plan,
+        const QHash<qint64, QString>& launchCommandIdsByHost,
         const QHash<QString, QJsonObject>& initialStatuses = {});
     void removeTraining(qint64 trainId);
     void update(const QJsonObject& status);
@@ -39,7 +41,9 @@ public:
     bool active() const;
 
 private:
-    static QString key(qint64 trainId, qint64 hostId, qint64 softwareId);
+    static QString key(qint64 hostId,
+                       const QString& launchCommandId,
+                       qint64 softwareId);
     void reportNow(const QString& key);
     void reportOnline();
 

@@ -4,11 +4,19 @@
 #include <QMap>
 #include <QString>
 #include <core/control_request.hpp>
+#include <optional>
 
 namespace TengdenSimulator {
 
+enum class LaunchTaskOwner
+{
+    Aircraft,
+    EngineSeat
+};
+
 struct LaunchTask
 {
+    LaunchTaskOwner owner = LaunchTaskOwner::Aircraft;
     qint64 seatId = 0;
     qint64 softwareId = 0;
     QString name;
@@ -17,11 +25,16 @@ struct LaunchTask
     QString reportFlag;
 };
 
-struct HostLaunchBatch
+struct AircraftLaunchContext
 {
     qint64 planeId = 0;
-    AircraftCode aircraft;
+    AircraftCode code;
+};
+
+struct HostLaunchBatch
+{
     qint64 hostId = 0;
+    std::optional<AircraftLaunchContext> aircraft;
     QList<LaunchTask> tasks;
 };
 

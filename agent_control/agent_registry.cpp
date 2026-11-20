@@ -15,11 +15,13 @@ QStringList strings(const QJsonArray& array)
     return result;
 }
 
-QString statusKey(qint64 trainId, qint64 hostId, qint64 softwareId)
+QString statusKey(qint64 hostId,
+                  const QString& launchCommandId,
+                  qint64 softwareId)
 {
     return QStringLiteral("%1:%2:%3")
-        .arg(trainId)
         .arg(hostId)
+        .arg(launchCommandId)
         .arg(softwareId);
 }
 
@@ -50,9 +52,9 @@ bool AgentRegistry::handle(const QString& peer,
             = strings(message.body.value("capabilities").toArray());
         if (hostId < 0
             || message.body.value("agentInstanceId").toString().isEmpty()
-            || !capabilities.contains(QStringLiteral("launch-batch-v1"))
-            || !capabilities.contains(QStringLiteral("cancel-v1"))
-            || !capabilities.contains(QStringLiteral("status-v1")))
+            || !capabilities.contains(QStringLiteral("launch-batch-v2"))
+            || !capabilities.contains(QStringLiteral("cancel-v2"))
+            || !capabilities.contains(QStringLiteral("status-v2")))
         {
             if (error)
                 *error = QStringLiteral("Invalid Agent hello or capabilities");
@@ -116,12 +118,13 @@ bool AgentRegistry::handle(const QString& peer,
     {
         auto status = message.body;
         status.insert("hostId", double(session->hostId));
-        const auto trainId = qint64(status.value("trainId").toDouble(-1));
+        const auto launchCommandId
+            = status.value("launchCommandId").toString();
         const auto softwareId
             = qint64(status.value("softwareId").toDouble(-1));
-        if (trainId >= 0 && softwareId >= 0)
-            m_statuses.insert(statusKey(trainId,
-                                        session->hostId,
+        if (!launchCommandId.isEmpty() && softwareId >= 0)
+            m_statuses.insert(statusKey(session->hostId,
+                                        launchCommandId,
                                         softwareId),
                               status);
     }
@@ -131,15 +134,15 @@ bool AgentRegistry::handle(const QString& peer,
         for (const auto& value : message.body.value("software").toArray())
         {
             auto status = value.toObject();
-            const auto trainId
-                = qint64(status.value("trainId").toDouble(-1));
+            const auto launchCommandId
+                = status.value("launchCommandId").toString();
             const auto softwareId
                 = qint64(status.value("softwareId").toDouble(-1));
-            if (trainId < 0 || softwareId < 0)
+            if (launchCommandId.isEmpty() || softwareId < 0)
                 continue;
             status.insert("hostId", double(session->hostId));
-            m_statuses.insert(statusKey(trainId,
-                                        session->hostId,
+            m_statuses.insert(statusKey(session->hostId,
+                                        launchCommandId,
                                         softwareId),
                               status);
         }

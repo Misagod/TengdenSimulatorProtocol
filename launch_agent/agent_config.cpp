@@ -60,6 +60,7 @@ bool loadAgentConfig(const QString& path, AgentConfig* config, QString* error)
     const auto object = document.object();
     AgentConfig parsed;
     qint64 hostId = 0, port = 0, connectTimeout = 0, maxFrame = 0;
+    qint64 maxConcurrentLaunches = 0;
     if (!integer(object, "hostId", 0, 9007199254740991LL, &hostId, error)
         || !integer(object, "serverPort", 1, 65535, &port, error)
         || !integer(object,
@@ -73,8 +74,17 @@ bool loadAgentConfig(const QString& path, AgentConfig* config, QString* error)
                     1024,
                     16 * 1024 * 1024,
                     &maxFrame,
-                    error))
+                    error)
+        || (!object.value("maxConcurrentLaunches").isUndefined()
+            && !integer(object,
+                        "maxConcurrentLaunches",
+                        1,
+                        256,
+                        &maxConcurrentLaunches,
+                        error)))
         return false;
+    if (object.value("maxConcurrentLaunches").isUndefined())
+        maxConcurrentLaunches = 16;
     parsed.serverHost = object.value("serverHost").toString().trimmed();
     if (parsed.serverHost.isEmpty())
     {
@@ -86,6 +96,7 @@ bool loadAgentConfig(const QString& path, AgentConfig* config, QString* error)
     parsed.serverPort = quint16(port);
     parsed.connectTimeoutMs = int(connectTimeout);
     parsed.maxFrameBytes = qsizetype(maxFrame);
+    parsed.maxConcurrentLaunches = int(maxConcurrentLaunches);
     *config = parsed;
     return true;
 }

@@ -28,8 +28,7 @@ public:
     explicit StopCoordinator(QObject* parent = nullptr);
 
     void configure(int acknowledgementTimeoutMs, int retryDelayMs);
-    bool start(qint64 trainId,
-               const QList<ActiveAgentLaunch>& launches,
+    bool start(const QList<ActiveAgentLaunch>& launches,
                const AgentRegistry& registry,
                Send send,
                Finish finish,

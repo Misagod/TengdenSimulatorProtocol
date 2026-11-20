@@ -24,6 +24,7 @@ private slots:
         QVERIFY2(loadAgentConfig(path, &config, &error), qPrintable(error));
         QCOMPARE(config.hostId, 3001);
         QCOMPARE(config.serverPort, quint16(19001));
+        QCOMPARE(config.maxConcurrentLaunches, 16);
     }
 
     void rejectsInvalidRange()
@@ -34,6 +35,20 @@ private slots:
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write(
             R"({"hostId":1,"serverHost":"x","serverPort":0,"connectTimeoutMs":5000,"maxFrameBytes":1048576})");
+        file.close();
+        AgentConfig config;
+        QString error;
+        QVERIFY(!loadAgentConfig(path, &config, &error));
+    }
+
+    void validatesMaximumConcurrentLaunches()
+    {
+        QTemporaryDir directory;
+        const auto path = directory.filePath("agent.json");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(
+            R"({"hostId":1,"serverHost":"x","serverPort":19001,"connectTimeoutMs":5000,"maxFrameBytes":1048576,"maxConcurrentLaunches":257})");
         file.close();
         AgentConfig config;
         QString error;

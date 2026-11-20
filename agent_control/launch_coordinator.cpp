@@ -5,22 +5,14 @@
 namespace TengdenSimulator {
 namespace {
 
-QJsonObject requestBody(const LaunchPlan& plan, const HostLaunchBatch& batch)
+QJsonObject requestBody(const HostLaunchBatch& batch)
 {
     QJsonArray tasks;
     for (const auto& task : batch.tasks)
-        tasks.append(QJsonObject{{"seatId", double(task.seatId)},
-                                 {"softwareId", double(task.softwareId)},
-                                 {"name", task.name},
+        tasks.append(QJsonObject{{"softwareId", double(task.softwareId)},
                                  {"path", task.path},
-                                 {"arguments", task.arguments},
-                                 {"reportFlag", task.reportFlag}});
-    return {{"trainId", double(plan.trainId)},
-            {"planeId", double(batch.planeId)},
-            {"typeCode", normalizedHexCode(batch.aircraft.typeCode)},
-            {"planeCode", normalizedHexCode(batch.aircraft.planeCode)},
-            {"hostId", double(batch.hostId)},
-            {"tasks", tasks}};
+                                 {"arguments", task.arguments}});
+    return {{"tasks", tasks}};
 }
 
 }  // namespace
@@ -94,7 +86,7 @@ bool LaunchCoordinator::start(const LaunchPlan& plan,
         const auto* session = registry.online(iterator.key());
         auto request
             = AgentProtocol::makeMessage(QStringLiteral("launch.request"),
-                                         requestBody(plan, iterator.value()));
+                                         requestBody(iterator.value()));
         request.sessionId = session->sessionId;
         request.expiresAtUtc = expires;
         if (AgentProtocol::encodeMessage(request).size() > m_maximumFrameBytes)
@@ -125,7 +117,7 @@ bool LaunchCoordinator::handle(const AgentProtocol::Message& message)
     auto iterator = m_pending.find(message.correlationId);
     if (iterator == m_pending.end())
         return false;
-    if (qint64(message.body.value("hostId").toDouble(-1)) != iterator->hostId)
+    if (message.sessionId != iterator->request.sessionId)
         return true;
     if (!message.body.value("accepted").toBool())
     {
@@ -185,9 +177,7 @@ void LaunchCoordinator::cancelAccepted()
             continue;
         auto cancel = AgentProtocol::makeMessage(
             QStringLiteral("launch.cancel"),
-            QJsonObject{{"launchCommandId", pending.request.messageId},
-                        {"trainId", pending.request.body.value("trainId")},
-                        {"hostId", double(pending.hostId)}});
+            QJsonObject{{"launchCommandId", pending.request.messageId}});
         cancel.sessionId = pending.request.sessionId;
         cancel.expiresAtUtc = QDateTime::currentDateTimeUtc().addSecs(3);
         m_send(pending.peer, cancel);

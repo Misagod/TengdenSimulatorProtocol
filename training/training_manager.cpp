@@ -37,36 +37,6 @@ bool TrainingManager::beginPublish(qint64 trainId, int* status, QString* error)
     return true;
 }
 
-bool TrainingManager::reserveHosts(qint64 trainId,
-                                   const QSet<qint64>& hostIds,
-                                   QString* error)
-{
-    auto record = m_records.find(trainId);
-    if (record == m_records.end() || record->state != State::Publishing)
-    {
-        if (error)
-            *error = QStringLiteral("Training is not being published");
-        return false;
-    }
-    for (const auto hostId : hostIds)
-    {
-        const auto owner = m_hostOwners.constFind(hostId);
-        if (owner != m_hostOwners.cend() && owner.value() != trainId)
-        {
-            if (error)
-                *error = QStringLiteral(
-                             "Host %1 is already reserved by training %2")
-                             .arg(hostId)
-                             .arg(owner.value());
-            return false;
-        }
-    }
-    for (const auto hostId : hostIds)
-        m_hostOwners.insert(hostId, trainId);
-    record->hostIds.unite(hostIds);
-    return true;
-}
-
 bool TrainingManager::commitPublish(qint64 trainId,
                                     const ActiveTraining& training,
                                     QString* error)
@@ -165,14 +135,6 @@ const ActiveTraining* TrainingManager::active(qint64 trainId) const
     return &record->active;
 }
 
-std::optional<qint64> TrainingManager::hostOwner(qint64 hostId) const
-{
-    const auto owner = m_hostOwners.constFind(hostId);
-    if (owner == m_hostOwners.cend())
-        return std::nullopt;
-    return owner.value();
-}
-
 qsizetype TrainingManager::size() const noexcept
 {
     return m_records.size();
@@ -183,9 +145,6 @@ void TrainingManager::remove(qint64 trainId)
     const auto record = m_records.find(trainId);
     if (record == m_records.end())
         return;
-    for (const auto hostId : std::as_const(record->hostIds))
-        if (m_hostOwners.value(hostId, -1) == trainId)
-            m_hostOwners.remove(hostId);
     m_records.erase(record);
 }
 

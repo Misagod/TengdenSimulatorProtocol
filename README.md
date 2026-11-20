@@ -36,12 +36,13 @@ Published plane IDs and combined aircraft codes must be unique. Prefixes, case,
 and leading zeroes do not affect matching; extra non-participating scenario
 aircraft are allowed.
 
-All participating planes' `seats[].hosts[].soft[]` entries become launch tasks;
-`engineSeat` remains excluded. Tasks are grouped into one batch per host. A
-host ID may not be shared by two planes because Agent protocol v1 carries the
-aircraft identity at batch level. Every host must have a live Agent session and
-every Agent must accept its full batch before publication succeeds. Rejection
-or timeout cancels already accepted batches and rolls the publication back.
+All participating planes' `seats[].hosts[].soft[]` entries and the unique
+`engineSeat.hosts[].soft[]` entries become launch tasks. Tasks are grouped into
+one batch per host for each training. A host and its software may be shared by
+different trainings; each training receives an independent process instance
+identified by its launch command ID. Every host must have a live Agent session and every Agent must accept
+its full batch before publication succeeds. Rejection or timeout cancels
+already accepted batches and rolls the publication back.
 
 Commands carrying `airplaneId` are routed to that exact plane in the active
 training. Weather, interference, tag, virtual-troop, time and ordinary training
@@ -57,10 +58,9 @@ scenario catalog.
 
 One Protocol instance can maintain multiple trainings concurrently. State,
 scenario downloads, Agent coordination and software reporting are isolated by
-`trainId`. A host is reserved by at most one training at a time; publications
-that overlap an already reserved host are rejected without affecting other
-trainings. `maxConcurrentTrainings` defaults to 16 and accepts values from 1
-through 256.
+`trainId`. Different trainings may launch the same software ID and executable
+path on the same host without sharing a process. `maxConcurrentTrainings` defaults to 16 and
+accepts values from 1 through 256.
 
 ## DataRelay session setup
 
@@ -75,7 +75,7 @@ The rule boundary must contain exactly these labeled channels:
 
 Configure the TCP server to listen on the address and port used by the Agents.
 Allow that inbound TCP port through the Windows firewall on the DataRelay
-host. The v1 protocol uses plaintext TCP and is intended only for an isolated,
+host. The v2 protocol uses plaintext TCP and is intended only for an isolated,
 trusted training network.
 
 Configure the status client channel with the training control center TCP
@@ -111,7 +111,8 @@ configuration location. Set the numeric host ID to the corresponding
   "serverHost": "192.168.1.10",
   "serverPort": 19001,
   "connectTimeoutMs": 5000,
-  "maxFrameBytes": 1048576
+  "maxFrameBytes": 1048576,
+  "maxConcurrentLaunches": 16
 }
 ```
 
@@ -128,9 +129,12 @@ server. After a disconnect or connection failure, the Agent retries every one
 second. It performs a versioned handshake and sends heartbeats every three
 seconds after the server accepts the session.
 
-The Agent accepts Windows `.exe` paths only. It rejects invalid, duplicate, or
-already-running targets and conflicting training batches. Processes are
-created suspended, assigned to a Windows Job Object with
+The Agent accepts Windows `.exe` paths only. It can run multiple independent
+launch batches concurrently, including separate instances of the same software.
+Invalid tasks and duplicate software IDs or paths within one batch are rejected.
+`maxConcurrentLaunches` defaults to 16 and
+accepts values from 1 through 256. Each batch is cancelled independently by
+its launch command ID. Processes are created suspended, assigned to a Windows Job Object with
 `KILL_ON_JOB_CLOSE`, and then resumed. Closing or terminating the Agent also
 terminates every process it launched.
 
@@ -156,8 +160,9 @@ ctest --preset windows-msvc-debug
 cmake --install build/windows-msvc-release --prefix "$PWD/package"
 ```
 
-The plugin and Agent version is `0.6.0`. The Agent TCP framing protocol remains
-version 1. An accepted training `state=5`
+The plugin and Agent version is `0.7.0`. Agent TCP protocol version 2 keeps
+training, aircraft and seat identity inside Protocol; Agent messages identify
+software batches by `launchCommandId`. An accepted training `state=5`
 request cancels every launch command recorded for the active training and only
 completes after all online Agents acknowledge that their managed processes
 have stopped. Software restart commands remain reserved for a later extension

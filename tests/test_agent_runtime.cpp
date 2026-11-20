@@ -2,11 +2,14 @@
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QProcess>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTemporaryDir>
 #include <QtTest>
 #include <agent_protocol/message_codec.hpp>
 #include <launch_agent/connection_client.hpp>
@@ -32,7 +35,7 @@ private slots:
         QSignalSpy statuses(manager, &WindowsProcessManager::statusChanged);
         QString error;
         QVERIFY2(manager->reserve("command", tasks, &error), qPrintable(error));
-        manager->launch("command", 123, 3001);
+        manager->launch("command");
         QTRY_VERIFY_WITH_TIMEOUT(hasState(statuses, QStringLiteral("running")),
                                  3000);
         DWORD pid = 0;
@@ -45,7 +48,7 @@ private slots:
         QVERIFY(pid != 0);
         const auto process = OpenProcess(SYNCHRONIZE, FALSE, pid);
         QVERIFY(process != nullptr);
-        QVERIFY(!manager->validate(tasks, &error));
+        QVERIFY2(manager->validate(tasks, &error), qPrintable(error));
         delete manager;
         QCOMPARE(WaitForSingleObject(process, 3000), DWORD(WAIT_OBJECT_0));
         CloseHandle(process);
@@ -64,12 +67,167 @@ private slots:
         QString error;
         QVERIFY2(manager.reserve("cancel-command", tasks, &error),
                  qPrintable(error));
-        manager.launch("cancel-command", 123, 3001);
+        manager.launch("cancel-command");
         QTRY_VERIFY_WITH_TIMEOUT(hasState(statuses, QStringLiteral("running")),
                                  3000);
         QVERIFY2(manager.cancel("cancel-command", &error), qPrintable(error));
         QVERIFY(hasState(statuses, QStringLiteral("stopped")));
         QVERIFY(!manager.busy());
+    }
+
+    void sharesSoftwareAcrossBatchesAndEnforcesBatchLimit()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto helper = QCoreApplication::applicationDirPath()
+                            + QStringLiteral("/tengden_process_helper.exe");
+        const auto firstPath = directory.filePath("first.exe");
+        const auto secondPath = directory.filePath("second.exe");
+        QVERIFY(QFile::copy(helper, firstPath));
+        QVERIFY(QFile::copy(helper, secondPath));
+        WindowsProcessManager manager(2);
+        QString error;
+        const QJsonArray first{QJsonObject{{"softwareId", 4001},
+                                           {"path", firstPath},
+                                           {"arguments", ""}}};
+        QVERIFY2(manager.reserve("one", first, &error), qPrintable(error));
+        QVERIFY2(manager.reserve(
+                     "two",
+                     {QJsonObject{{"softwareId", 4001},
+                                  {"path", firstPath},
+                                  {"arguments", ""}}},
+                     &error),
+                 qPrintable(error));
+        QCOMPARE(manager.activeCommandIds(), QStringList({"one", "two"}));
+        QVERIFY(!manager.reserve(
+            "three",
+            {QJsonObject{{"softwareId", 4003},
+                         {"path", secondPath},
+                         {"arguments", ""}}},
+            &error));
+        QVERIFY(manager.cancel("one", &error));
+        QVERIFY(manager.cancel("two", &error));
+        QVERIFY(!manager.busy());
+    }
+
+    void rejectsDuplicatesOnlyWithinOneBatch()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto helper = QCoreApplication::applicationDirPath()
+                            + QStringLiteral("/tengden_process_helper.exe");
+        const auto firstPath = directory.filePath("first.exe");
+        const auto secondPath = directory.filePath("second.exe");
+        QVERIFY(QFile::copy(helper, firstPath));
+        QVERIFY(QFile::copy(helper, secondPath));
+        WindowsProcessManager manager;
+        QString error;
+        QVERIFY(!manager.validate(
+            {QJsonObject{{"softwareId", 4001},
+                         {"path", firstPath},
+                         {"arguments", ""}},
+             QJsonObject{{"softwareId", 4001},
+                         {"path", secondPath},
+                         {"arguments", ""}}},
+            &error));
+        QVERIFY(!manager.validate(
+            {QJsonObject{{"softwareId", 4001},
+                         {"path", firstPath},
+                         {"arguments", ""}},
+             QJsonObject{{"softwareId", 4002},
+                         {"path", firstPath},
+                         {"arguments", ""}}},
+            &error));
+    }
+
+    void acceptsSoftwareAlreadyRunningOutsideAgent()
+    {
+        const auto helper = QCoreApplication::applicationDirPath()
+                            + QStringLiteral("/tengden_process_helper.exe");
+        QProcess external;
+        external.start(helper, {});
+        QVERIFY(external.waitForStarted(3000));
+
+        WindowsProcessManager manager;
+        QString error;
+        const QJsonArray tasks{QJsonObject{{"softwareId", 4001},
+                                           {"path", helper},
+                                           {"arguments", ""}}};
+        QVERIFY2(manager.reserve("managed", tasks, &error), qPrintable(error));
+        manager.launch("managed");
+        QVERIFY2(manager.cancel("managed", &error), qPrintable(error));
+        QCOMPARE(external.state(), QProcess::Running);
+        external.kill();
+        QVERIFY(external.waitForFinished(3000));
+    }
+
+    void executorRunsAndCancelsMultipleBatchesIndependently()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto helper = QCoreApplication::applicationDirPath()
+                            + QStringLiteral("/tengden_process_helper.exe");
+        const auto firstPath = directory.filePath("first.exe");
+        QVERIFY(QFile::copy(helper, firstPath));
+        LaunchExecutor executor(2);
+        AgentProtocol::Message firstResponse;
+        auto first = launchRequest(4001, firstPath);
+        QVERIFY(executor.handle(first, &firstResponse));
+        QVERIFY(firstResponse.body.value("accepted").toBool());
+        AgentProtocol::Message secondResponse;
+        auto second = launchRequest(4001, firstPath);
+        QVERIFY(executor.handle(second, &secondResponse));
+        QVERIFY(secondResponse.body.value("accepted").toBool());
+        QTRY_COMPARE_WITH_TIMEOUT(executor.activeLaunchCommandIds().size(),
+                                  2,
+                                  3000);
+        QTRY_COMPARE_WITH_TIMEOUT(executor.statusSnapshot().size(), 2, 3000);
+
+        AgentProtocol::Message cancelResponse;
+        auto cancel = makeMessage(
+            QStringLiteral("launch.cancel"),
+            QJsonObject{{"launchCommandId", first.messageId}});
+        cancel.sessionId = QStringLiteral("session");
+        cancel.expiresAtUtc = QDateTime::currentDateTimeUtc().addSecs(3);
+        QVERIFY(executor.handle(cancel, &cancelResponse));
+        QVERIFY(cancelResponse.body.value("accepted").toBool());
+        QTRY_COMPARE_WITH_TIMEOUT(executor.activeLaunchCommandIds(),
+                                  QStringList({second.messageId}),
+                                  3000);
+
+        auto unknown = makeMessage(
+            QStringLiteral("launch.cancel"),
+            QJsonObject{{"launchCommandId", "unknown"}});
+        unknown.sessionId = QStringLiteral("session");
+        unknown.expiresAtUtc = QDateTime::currentDateTimeUtc().addSecs(3);
+        QVERIFY(executor.handle(unknown, &cancelResponse));
+        QVERIFY(!cancelResponse.body.value("accepted").toBool());
+
+        cancel = makeMessage(
+            QStringLiteral("launch.cancel"),
+            QJsonObject{{"launchCommandId", second.messageId}});
+        cancel.sessionId = QStringLiteral("session");
+        cancel.expiresAtUtc = QDateTime::currentDateTimeUtc().addSecs(3);
+        QVERIFY(executor.handle(cancel, &cancelResponse));
+        QVERIFY(cancelResponse.body.value("accepted").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(executor.activeLaunchCommandIds().isEmpty(),
+                                 3000);
+    }
+
+    void naturallyExitedBatchBecomesInactive()
+    {
+        const auto helper = QCoreApplication::applicationDirPath()
+                            + QStringLiteral("/tengden_process_helper.exe");
+        LaunchExecutor executor;
+        QSignalSpy statuses(&executor, &LaunchExecutor::softwareStatus);
+        AgentProtocol::Message response;
+        auto request = launchRequest(4010, helper, QStringLiteral("50"));
+        QVERIFY(executor.handle(request, &response));
+        QVERIFY(response.body.value("accepted").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(hasState(statuses, QStringLiteral("exited")),
+                                 3000);
+        QVERIFY(executor.activeLaunchCommandIds().isEmpty());
+        QVERIFY(executor.statusSnapshot().isEmpty());
     }
 
     void clientHandshakesAndStartsHeartbeat()
@@ -104,6 +262,10 @@ private slots:
                  qPrintable(error));
         QCOMPARE(hello.type, QStringLiteral("hello"));
         QCOMPARE(hello.body.value("hostId").toInt(), 3001);
+        const auto capabilities = hello.body.value("capabilities").toArray();
+        QVERIFY(capabilities.contains(QStringLiteral("launch-batch-v2")));
+        QVERIFY(capabilities.contains(QStringLiteral("cancel-v2")));
+        QVERIFY(capabilities.contains(QStringLiteral("status-v2")));
 
         auto ack = makeMessage(
             QStringLiteral("hello.ack"),
@@ -121,6 +283,10 @@ private slots:
                  qPrintable(error));
         QCOMPARE(heartbeat.type, QStringLiteral("heartbeat"));
         QCOMPARE(heartbeat.sessionId, QStringLiteral("session-1"));
+        QVERIFY(heartbeat.body.value("activeLaunchCommandIds")
+                    .toArray()
+                    .isEmpty());
+        QVERIFY(!heartbeat.body.contains("trainId"));
 
         QElapsedTimer reconnectElapsed;
         reconnectElapsed.start();
@@ -155,6 +321,23 @@ private slots:
     }
 
 private:
+    static AgentProtocol::Message launchRequest(
+        qint64 softwareId,
+        const QString& path,
+        const QString& arguments = {})
+    {
+        auto request = makeMessage(
+            QStringLiteral("launch.request"),
+            QJsonObject{{"tasks",
+                         QJsonArray{QJsonObject{{"softwareId",
+                                                double(softwareId)},
+                                               {"path", path},
+                                               {"arguments", arguments}}}}});
+        request.sessionId = QStringLiteral("session");
+        request.expiresAtUtc = QDateTime::currentDateTimeUtc().addSecs(3);
+        return request;
+    }
+
     static bool hasState(const QSignalSpy& spy, const QString& state)
     {
         for (const auto& call : spy)

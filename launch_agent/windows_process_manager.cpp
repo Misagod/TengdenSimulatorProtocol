@@ -7,7 +7,6 @@
 
 #ifdef Q_OS_WIN
 #    include <shellapi.h>
-#    include <tlhelp32.h>
 #endif
 
 namespace TengdenSimulator::LaunchAgent {
@@ -37,8 +36,10 @@ bool argumentsValid(const QString& arguments)
 
 }  // namespace
 
-WindowsProcessManager::WindowsProcessManager(QObject* parent)
-    : QObject(parent)
+WindowsProcessManager::WindowsProcessManager(int maximumLaunches,
+                                             QObject* parent)
+    : QObject(parent),
+      m_maximumLaunches(qBound(1, maximumLaunches, 256))
 {
 #ifdef Q_OS_WIN
     m_job = CreateJobObjectW(nullptr, nullptr);
@@ -106,12 +107,11 @@ bool WindowsProcessManager::validate(const QJsonArray& tasks,
                              .arg(id);
             return false;
         }
-        if (ids.contains(id) || paths.contains(path)
-            || m_activePaths.contains(path) || systemHasImage(path))
+        if (ids.contains(id) || paths.contains(path))
         {
             if (error)
                 *error = QStringLiteral(
-                             "Software %1 is duplicated or already running")
+                             "Software %1 is duplicated in the launch batch")
                              .arg(id);
             return false;
         }
@@ -128,24 +128,25 @@ bool WindowsProcessManager::reserve(const QString& commandId,
 {
     if (m_reserved.contains(commandId))
         return true;
-    if (!m_reserved.isEmpty() || !m_processes.isEmpty())
+    if (m_commandSoftwareIds.size() >= m_maximumLaunches)
     {
         if (error)
-            *error = QStringLiteral("Another training batch is active");
+            *error = QStringLiteral("Maximum concurrent launch batches reached");
         return false;
     }
     if (!validate(tasks, error))
         return false;
     m_reserved.insert(commandId, tasks);
     for (const auto& value : tasks)
-        m_activePaths.insert(
-            normalized(value.toObject().value("path").toString()));
+    {
+        const auto task = value.toObject();
+        const auto softwareId = qint64(task.value("softwareId").toDouble());
+        m_commandSoftwareIds[commandId].insert(softwareId);
+    }
     return true;
 }
 
-void WindowsProcessManager::launch(const QString& commandId,
-                                   qint64 trainId,
-                                   qint64 hostId)
+void WindowsProcessManager::launch(const QString& commandId)
 {
     const auto tasks = m_reserved.take(commandId);
     for (const auto& value : tasks)
@@ -153,8 +154,6 @@ void WindowsProcessManager::launch(const QString& commandId,
         const auto task = value.toObject();
         Process process;
         process.commandId = commandId;
-        process.trainId = trainId;
-        process.hostId = hostId;
         process.softwareId = qint64(task.value("softwareId").toDouble());
         process.path = normalized(task.value("path").toString());
         report(process, QStringLiteral("starting"));
@@ -193,7 +192,7 @@ void WindowsProcessManager::launch(const QString& commandId,
                    QStringLiteral("failed"),
                    QStringLiteral(
                        "CreateProcessW or Job Object assignment failed"));
-            m_activePaths.remove(process.path);
+            releaseResource(process);
             continue;
         }
         process.handle = info.hProcess;
@@ -206,7 +205,7 @@ void WindowsProcessManager::launch(const QString& commandId,
             report(process,
                    QStringLiteral("failed"),
                    QStringLiteral("Failed to resume the created process"));
-            m_activePaths.remove(process.path);
+            releaseResource(process);
             continue;
         }
         CloseHandle(info.hThread);
@@ -216,14 +215,19 @@ void WindowsProcessManager::launch(const QString& commandId,
     }
     if (!m_processes.isEmpty())
         m_pollTimer.start();
+    finishIfIdle(commandId);
 }
 
 bool WindowsProcessManager::cancel(const QString& commandId, QString* error)
 {
     const auto reserved = m_reserved.take(commandId);
     for (const auto& value : reserved)
-        m_activePaths.remove(
-            normalized(value.toObject().value("path").toString()));
+    {
+        const auto task = value.toObject();
+        releaseResource({commandId,
+                         qint64(task.value("softwareId").toDouble()),
+                         normalized(task.value("path").toString())});
+    }
     bool success = true;
     for (auto iterator = m_processes.begin(); iterator != m_processes.end();)
         if (iterator->commandId == commandId)
@@ -253,7 +257,7 @@ bool WindowsProcessManager::cancel(const QString& commandId, QString* error)
             GetExitCodeProcess(iterator->handle, &code);
             report(*iterator, QStringLiteral("stopped"), {}, quint32(code));
             CloseHandle(iterator->handle);
-            m_activePaths.remove(iterator->path);
+            releaseResource(*iterator);
             iterator = m_processes.erase(iterator);
 #else
             ++iterator;
@@ -263,6 +267,7 @@ bool WindowsProcessManager::cancel(const QString& commandId, QString* error)
             ++iterator;
     if (m_processes.isEmpty())
         m_pollTimer.stop();
+    finishIfIdle(commandId);
     if (!success && error)
         *error = QStringLiteral(
             "One or more managed processes could not be terminated");
@@ -271,12 +276,20 @@ bool WindowsProcessManager::cancel(const QString& commandId, QString* error)
 
 bool WindowsProcessManager::busy() const
 {
-    return !m_reserved.isEmpty() || !m_processes.isEmpty();
+    return !m_commandSoftwareIds.isEmpty();
+}
+
+QStringList WindowsProcessManager::activeCommandIds() const
+{
+    auto result = m_commandSoftwareIds.keys();
+    result.sort();
+    return result;
 }
 
 void WindowsProcessManager::poll()
 {
 #ifdef Q_OS_WIN
+    QSet<QString> changedCommands;
     for (auto iterator = m_processes.begin(); iterator != m_processes.end();)
     {
         DWORD code = STILL_ACTIVE;
@@ -288,9 +301,12 @@ void WindowsProcessManager::poll()
         }
         report(*iterator, QStringLiteral("exited"), {}, quint32(code));
         CloseHandle(iterator->handle);
-        m_activePaths.remove(iterator->path);
+        changedCommands.insert(iterator->commandId);
+        releaseResource(*iterator);
         iterator = m_processes.erase(iterator);
     }
+    for (const auto& commandId : std::as_const(changedCommands))
+        finishIfIdle(commandId);
 #endif
     if (m_processes.isEmpty())
         m_pollTimer.stop();
@@ -301,11 +317,8 @@ void WindowsProcessManager::report(const Process& process,
                                    const QString& reason,
                                    std::optional<quint32> exitCode)
 {
-    QJsonObject status{{"trainId", double(process.trainId)},
-                       {"hostId", double(process.hostId)},
-                       {"softwareId", double(process.softwareId)},
+    QJsonObject status{{"softwareId", double(process.softwareId)},
                        {"launchCommandId", process.commandId},
-                       {"sequence", double(++m_sequence)},
                        {"state", state}};
 #ifdef Q_OS_WIN
     if (process.pid)
@@ -316,10 +329,7 @@ void WindowsProcessManager::report(const Process& process,
     if (exitCode)
         status.insert("exitCode", int(*exitCode));
     auto line = QStringLiteral(
-                    "Software status: trainId=%1 hostId=%2 softwareId=%3 "
-                    "commandId=%4 state=%5")
-                    .arg(process.trainId)
-                    .arg(process.hostId)
+                    "Software status: softwareId=%1 commandId=%2 state=%3")
                     .arg(process.softwareId)
                     .arg(process.commandId)
                     .arg(state);
@@ -335,38 +345,24 @@ void WindowsProcessManager::report(const Process& process,
     emit statusChanged(status);
 }
 
-bool WindowsProcessManager::systemHasImage(const QString& canonicalPath) const
+void WindowsProcessManager::releaseResource(const Process& process)
 {
-#ifdef Q_OS_WIN
-    const auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snapshot == INVALID_HANDLE_VALUE)
-        return false;
-    PROCESSENTRY32W entry{};
-    entry.dwSize = sizeof(entry);
-    bool found = false;
-    if (Process32FirstW(snapshot, &entry))
-        do
-        {
-            const auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,
-                                             FALSE,
-                                             entry.th32ProcessID);
-            if (!process)
-                continue;
-            wchar_t path[32768];
-            DWORD size = DWORD(std::size(path));
-            if (QueryFullProcessImageNameW(process, 0, path, &size)
-                && QDir::cleanPath(QString::fromWCharArray(path, int(size)))
-                           .toLower()
-                       == canonicalPath)
-                found = true;
-            CloseHandle(process);
-        } while (!found && Process32NextW(snapshot, &entry));
-    CloseHandle(snapshot);
-    return found;
-#else
-    Q_UNUSED(canonicalPath);
-    return false;
-#endif
+    auto softwareIds = m_commandSoftwareIds.find(process.commandId);
+    if (softwareIds != m_commandSoftwareIds.end())
+        softwareIds->remove(process.softwareId);
+}
+
+void WindowsProcessManager::finishIfIdle(const QString& commandId)
+{
+    if (m_reserved.contains(commandId))
+        return;
+    for (const auto& process : std::as_const(m_processes))
+        if (process.commandId == commandId)
+            return;
+    if (!m_commandSoftwareIds.contains(commandId))
+        return;
+    m_commandSoftwareIds.remove(commandId);
+    emit commandFinished(commandId);
 }
 
 }  // namespace TengdenSimulator::LaunchAgent

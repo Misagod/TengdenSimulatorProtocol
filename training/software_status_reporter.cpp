@@ -25,18 +25,19 @@ void SoftwareStatusReporter::configure(int intervalMs,
         m_timer.start(m_intervalMs);
 }
 
-QString SoftwareStatusReporter::key(qint64 trainId,
-                                    qint64 hostId,
+QString SoftwareStatusReporter::key(qint64 hostId,
+                                    const QString& launchCommandId,
                                     qint64 softwareId)
 {
     return QStringLiteral("%1:%2:%3")
-        .arg(trainId)
         .arg(hostId)
+        .arg(launchCommandId)
         .arg(softwareId);
 }
 
 void SoftwareStatusReporter::addTraining(
     const LaunchPlan& plan,
+    const QHash<qint64, QString>& launchCommandIdsByHost,
     const QHash<QString, QJsonObject>& initialStatuses)
 {
     removeTraining(plan.trainId);
@@ -44,14 +45,25 @@ void SoftwareStatusReporter::addTraining(
         for (const auto& task : host->tasks)
             if (task.reportFlag == QStringLiteral("1"))
             {
+                const auto launchCommandId
+                    = launchCommandIdsByHost.value(host->hostId);
+                if (launchCommandId.isEmpty())
+                    continue;
                 SoftwareStatusTarget target;
                 target.trainId = plan.trainId;
-                target.planeId = host->planeId;
+                if (task.owner == LaunchTaskOwner::Aircraft)
+                {
+                    Q_ASSERT(host->aircraft.has_value());
+                    if (!host->aircraft)
+                        continue;
+                    target.planeId = host->aircraft->planeId;
+                }
                 target.hostId = host->hostId;
+                target.launchCommandId = launchCommandId;
                 target.seatId = task.seatId;
                 target.softwareId = task.softwareId;
-                m_targets.insert(key(target.trainId,
-                                     target.hostId,
+                m_targets.insert(key(target.hostId,
+                                     target.launchCommandId,
                                      target.softwareId),
                                  target);
             }
@@ -82,11 +94,12 @@ void SoftwareStatusReporter::update(const QJsonObject& status)
 {
     if (!active())
         return;
-    const auto trainId = qint64(status.value("trainId").toDouble(-1));
     const auto hostId = qint64(status.value("hostId").toDouble(-1));
+    const auto launchCommandId
+        = status.value("launchCommandId").toString();
     const auto softwareId
         = qint64(status.value("softwareId").toDouble(-1));
-    const auto statusKey = key(trainId, hostId, softwareId);
+    const auto statusKey = key(hostId, launchCommandId, softwareId);
     if (!m_targets.contains(statusKey))
         return;
 

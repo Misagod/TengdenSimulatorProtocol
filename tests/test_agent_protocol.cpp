@@ -51,7 +51,7 @@ private slots:
         QCOMPARE(decoded.body.value("hostId").toInt(), 1);
 
         auto object = QJsonDocument::fromJson(encodeMessage(original)).object();
-        object.insert("version", 2);
+        object.insert("version", 1);
         QVERIFY(
             !decodeMessage(QJsonDocument(object).toJson(QJsonDocument::Compact),
                            &decoded,

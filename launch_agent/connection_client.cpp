@@ -16,7 +16,7 @@ ConnectionClient::ConnectionClient(AgentConfig config, QObject* parent)
     : QObject(parent),
       m_config(std::move(config)),
       m_decoder(m_config.maxFrameBytes),
-      m_executor(m_config.hostId)
+      m_executor(m_config.maxConcurrentLaunches)
 {
     m_socket.setProxy(QNetworkProxy::NoProxy);
     m_reconnectTimer.setSingleShot(true);
@@ -52,12 +52,12 @@ ConnectionClient::ConnectionClient(AgentConfig config, QObject* parent)
             QStringLiteral("hello"),
             QJsonObject{{"hostId", double(m_config.hostId)},
                         {"agentInstanceId", m_instanceId},
-            {"agentVersion", QStringLiteral("0.6.0")},
+            {"agentVersion", QStringLiteral("0.7.0")},
                         {"hostname", QHostInfo::localHostName()},
                         {"capabilities",
-                         QJsonArray{QStringLiteral("launch-batch-v1"),
-                                    QStringLiteral("cancel-v1"),
-                                    QStringLiteral("status-v1")}}});
+                         QJsonArray{QStringLiteral("launch-batch-v2"),
+                                    QStringLiteral("cancel-v2"),
+                                    QStringLiteral("status-v2")}}});
         m_helloMessageId = hello.messageId;
         send(std::move(hello));
         m_handshakeTimer.start(m_config.connectTimeoutMs);
@@ -189,20 +189,23 @@ void ConnectionClient::heartbeat()
 {
     if (m_sessionId.isEmpty())
         return;
+    QJsonArray activeLaunchCommandIds;
+    for (const auto& commandId : m_executor.activeLaunchCommandIds())
+        activeLaunchCommandIds.append(commandId);
     auto message = AgentProtocol::makeMessage(
         QStringLiteral("heartbeat"),
         QJsonObject{{"sequence", double(++m_sequence)},
-                    {"trainId", double(m_executor.activeTrainId())},
+                    {"activeLaunchCommandIds", activeLaunchCommandIds},
                     {"software", m_executor.statusSnapshot()}});
     message.sessionId = m_sessionId;
     send(std::move(message));
     if (m_sequence == 1 || m_sequence % 20 == 0)
         qInfo().noquote() << QStringLiteral(
                                  "Heartbeat sent: hostId=%1 sequence=%2 "
-                                 "trainId=%3 softwareCount=%4")
+                                 "launchCount=%3 softwareCount=%4")
                                  .arg(m_config.hostId)
                                  .arg(m_sequence)
-                                 .arg(m_executor.activeTrainId())
+                                 .arg(activeLaunchCommandIds.size())
                                  .arg(m_executor.statusSnapshot().size());
 }
 

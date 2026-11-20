@@ -237,15 +237,6 @@ void TengdenSimulatorProtocol::finishPublish(qint64 trainId,
         failPublish(trainId, ControlStatus::UnprocessableContent, detail);
         return;
     }
-    QSet<qint64> hostIds;
-    for (auto host = plan.hosts.cbegin(); host != plan.hosts.cend(); ++host)
-        hostIds.insert(host.key());
-    if (!m_training.reserveHosts(trainId, hostIds, &detail))
-    {
-        failPublish(trainId, ControlStatus::Conflict, detail);
-        return;
-    }
-
     if (!item->launchCoordinator.hostsOnline(plan, m_agents, &detail))
     {
         failPublish(trainId, ControlStatus::ServiceUnavailable, detail);
@@ -308,7 +299,11 @@ void TengdenSimulatorProtocol::finishAgentLaunch(
     }
     item->activeAgentLaunches = std::move(result.launches);
     item->launchPlan = pending.launchPlan;
+    QHash<qint64, QString> launchCommandIdsByHost;
+    for (const auto& launch : item->activeAgentLaunches)
+        launchCommandIdsByHost.insert(launch.hostId, launch.launchCommandId);
     m_statusReporter.addTraining(pending.launchPlan,
+                                 launchCommandIdsByHost,
                                  m_agents.softwareStatuses());
     const EncodeResult noDatagrams;
     const auto outputs = encodedOutputs(pending.message,
@@ -734,7 +729,6 @@ QList<DataRelay::ProtocolOutput> TengdenSimulatorProtocol::processTrainingStop(
                                     canRespond};
     QString detail;
     if (!item->stopCoordinator.start(
-            request.trainId,
             item->activeAgentLaunches,
             m_agents,
             [this](const QString& peer,

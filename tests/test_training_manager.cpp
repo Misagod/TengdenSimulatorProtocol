@@ -50,31 +50,25 @@ private slots:
         QVERIFY(manager.beginPublish(3, &status, &error));
     }
 
-    void reservesHostsAtomicallyAndReleasesThem()
+    void restoresStoppingTrainingWithoutAffectingOthers()
     {
         TrainingManager manager;
         QString error;
         int status = 0;
         QVERIFY(manager.beginPublish(10, &status, &error));
         QVERIFY(manager.beginPublish(20, &status, &error));
-        QVERIFY(manager.reserveHosts(10, {100, 101}, &error));
-        QVERIFY(!manager.reserveHosts(20, {101, 102}, &error));
-        QVERIFY(!manager.hostOwner(102).has_value());
-        QCOMPARE(manager.hostOwner(101).value(), qint64(10));
-
-        manager.rollbackPublish(10);
-        QVERIFY(!manager.hostOwner(100).has_value());
-        QVERIFY(manager.reserveHosts(20, {101, 102}, &error));
-        ActiveTraining active;
-        active.trainId = 20;
-        QVERIFY(manager.commitPublish(20, active, &error));
-        QVERIFY(manager.beginStop(20, &error));
-        QVERIFY(manager.restoreActive(20, &error));
-        QCOMPARE(manager.hostOwner(101).value(), qint64(20));
-        QVERIFY(manager.beginStop(20, &error));
-        QVERIFY(manager.completeEnd(20, &error));
-        QVERIFY(!manager.hostOwner(101).has_value());
-        QVERIFY(!manager.hostOwner(102).has_value());
+        ActiveTraining first;
+        first.trainId = 10;
+        ActiveTraining second;
+        second.trainId = 20;
+        QVERIFY(manager.commitPublish(10, first, &error));
+        QVERIFY(manager.commitPublish(20, second, &error));
+        QVERIFY(manager.authorize(10, &error));
+        QVERIFY(manager.authorize(20, &error));
+        QVERIFY(manager.beginStop(10, &error));
+        QVERIFY(manager.restoreActive(10, &error));
+        QVERIFY(manager.authorize(10, &error));
+        QVERIFY(manager.authorize(20, &error));
     }
 };
 
