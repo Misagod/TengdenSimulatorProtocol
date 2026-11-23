@@ -1,22 +1,16 @@
 #pragma once
 
-#include <QByteArray>
 #include <QList>
 #include <QString>
 #include <core/control_request.hpp>
 #include <core/control_status.hpp>
+#include <core/output_channel.hpp>
 #include <memory>
 #include <training/training_aircraft.hpp>
 #include <unordered_map>
 #include <utility>
 
 namespace TengdenSimulator {
-
-struct EncodedPayload
-{
-    QByteArray payload;
-    int delayMs = 0;
-};
 
 struct EncodeOutcome
 {
@@ -52,6 +46,7 @@ struct EncodedDatagram
     AircraftCode aircraft;
     QByteArray payload;
     int delayMs = 0;
+    QString targetChannelId;
 };
 
 struct EncodeResult
@@ -68,7 +63,8 @@ public:
                          QString* error = nullptr);
     bool supports(quint32 typeCode, ControlRequestKind kind) const;
     EncodeResult encode(const ControlRequest& request,
-                        const QList<const TrainingAircraft*>& targets) const;
+                        const QList<const TrainingAircraft*>& targets,
+                        const ChannelBindings& channels) const;
 
 private:
     std::unordered_map<quint32, std::unique_ptr<IAircraftMessageEncoder>>

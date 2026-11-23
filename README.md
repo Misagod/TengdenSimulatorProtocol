@@ -69,6 +69,8 @@ The rule boundary must contain exactly these labeled channels:
 - One `builtin.udp` channel with `{ "role": "tengden-simulator" }`.
 - One multicast `builtin.udp` channel with
   `{ "role": "simulation-engine" }`.
+- One `builtin.udp` channel with `{ "role": "environment-control" }` for
+  environment-directing messages.
 - One `builtin.tcp` server channel with `{ "role": "launch-agent" }`.
 - One `builtin.tcp` client channel with
   `{ "role": "training-center-status" }`.
@@ -104,6 +106,12 @@ When an active training receives `state=2`, the plugin sends the fixed
 14-byte ASCII payload `Initialization` once to the `simulation-engine`
 multicast channel. This engine message is independent of the per-aircraft
 simulator protocol and is not duplicated when a training has multiple planes.
+
+Aircraft encoders select a logical output channel for every encoded payload.
+The registry resolves that selection through the active rule's channel
+bindings, so simulator and environment-control messages can use different
+DataRelay channels while retaining atomic encoding and a single control
+response.
 
 ## Launch Agent deployment
 

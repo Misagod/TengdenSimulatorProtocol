@@ -34,7 +34,8 @@ bool AircraftEncoderRegistry::supports(quint32 typeCode,
 
 EncodeResult AircraftEncoderRegistry::encode(
     const ControlRequest& request,
-    const QList<const TrainingAircraft*>& targets) const
+    const QList<const TrainingAircraft*>& targets,
+    const ChannelBindings& channels) const
 {
     EncodeResult result;
     QList<EncodedDatagram> staged;
@@ -68,11 +69,22 @@ EncodeResult AircraftEncoderRegistry::encode(
             return result;
         }
         for (const auto& payload : outcome.payloads)
+        {
+            const auto channelId = channels.resolve(payload.channel);
+            if (channelId.isEmpty())
+            {
+                result.status = ControlStatus::InternalServerError;
+                result.error = QStringLiteral(
+                    "Required output channel is unavailable");
+                return result;
+            }
             staged.append({requestTrainId(request),
                            target->planeId,
                            target->code,
                            payload.payload,
-                           payload.delayMs});
+                           payload.delayMs,
+                           channelId});
+        }
     }
     result.datagrams = std::move(staged);
     return result;

@@ -57,18 +57,18 @@ private:
         bool canRespond);
     QString allowedUdpTarget(const DataRelay::RouteContext& context) const;
     QString allowedEngineTarget(const DataRelay::RouteContext& context) const;
+    QString allowedEnvironmentTarget(
+        const DataRelay::RouteContext& context) const;
     QList<DataRelay::ProtocolOutput> encodedOutputs(
         const DataRelay::MessageEnvelope& message,
         DataRelay::RequestHandle completionHandle,
         bool canRespond,
-        const QString& target,
         const EncodeResult& encoded,
         int responseStatus,
         const QString& responseMessage,
         TrainingContext* delayedContext);
     DataRelay::ProtocolOutput encodedDatagramOutput(
-        const EncodedDatagram& datagram,
-        const QString& target) const;
+        const EncodedDatagram& datagram) const;
     DataRelay::ProtocolOutput engineDatagramOutput(
         qint64 trainId,
         const QByteArray& payload,
@@ -101,6 +101,7 @@ private:
     QHash<qint64, TrainingContext*> m_contexts;
     QString m_udpTargetId;
     QString m_engineTargetId;
+    QString m_environmentTargetId;
     QString m_agentTargetId;
     QString m_statusTargetId;
     QString m_telemetryTargetId;

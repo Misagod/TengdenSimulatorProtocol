@@ -3,7 +3,7 @@
 
 namespace TengdenSimulator {
 
-std::optional<QByteArray> EngineMessageEncoder::encode(
+std::optional<EncodedPayload> EngineMessageEncoder::encode(
     const ControlRequest& request) const
 {
     const auto* train = std::get_if<TrainControlRequest>(&request);
@@ -11,8 +11,11 @@ std::optional<QByteArray> EngineMessageEncoder::encode(
         return std::nullopt;
 
     const SimulationEngine::Initialization initialization;
-    return QByteArray(initialization.magicWord.data(),
-                      qsizetype(initialization.magicWord.size()));
+    return EncodedPayload{
+        QByteArray(initialization.magicWord.data(),
+                   qsizetype(initialization.magicWord.size())),
+        0,
+        OutputChannel::SimulationEngine};
 }
 
 }  // namespace TengdenSimulator

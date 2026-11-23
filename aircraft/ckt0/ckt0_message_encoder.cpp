@@ -48,7 +48,8 @@ EncodeOutcome Ckt0MessageEncoder::encode(const ControlRequest& request,
                     {{serialize(generateFlowControl(pReq->state,
                                                     target.code,
                                                     target.scenarioAirplane)),
-                      3000}});
+                      3000,
+                      OutputChannel::Simulator}});
 
             default:
                 break;

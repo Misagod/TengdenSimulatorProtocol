@@ -104,6 +104,7 @@ add_library(tengden_simulator_protocol_core STATIC
     core/control_request_router.hpp
     core/control_request.hpp
     core/control_status.hpp
+    core/output_channel.hpp
     core/request_parser.cpp
     core/request_parser.hpp
     core/request_validator.cpp

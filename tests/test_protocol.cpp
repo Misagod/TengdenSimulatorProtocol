@@ -85,6 +85,11 @@ private slots:
 
         context = activationContext();
         context.availableChannels.append(
+            channel("environment-2", "builtin.udp", "environment-control"));
+        QVERIFY(!protocol.activate(context, &error));
+
+        context = activationContext();
+        context.availableChannels.append(
             channel("status-2", "builtin.tcp", "training-center-status"));
         QVERIFY(!protocol.activate(context, &error));
 

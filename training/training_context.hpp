@@ -18,7 +18,6 @@ struct PendingPublish
     DataRelay::MessageEnvelope message;
     DataRelay::RequestHandle completionHandle
         = DataRelay::InvalidRequestHandle;
-    QString targetChannelId;
     bool canRespond = false;
     ActiveTraining active;
     LaunchPlan launchPlan;
@@ -30,7 +29,6 @@ struct PendingStop
     DataRelay::MessageEnvelope message;
     DataRelay::RequestHandle completionHandle
         = DataRelay::InvalidRequestHandle;
-    QString targetChannelId;
     bool canRespond = false;
 };
 

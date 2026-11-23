@@ -62,9 +62,13 @@ ActiveTraining activeTraining()
 class FakeEncoder final : public IAircraftMessageEncoder
 {
 public:
-    explicit FakeEncoder(quint32 typeCode, quint32 failingPlaneCode = 0)
+    explicit FakeEncoder(
+        quint32 typeCode,
+        quint32 failingPlaneCode = 0,
+        OutputChannel channel = OutputChannel::Simulator)
         : m_typeCode(typeCode),
-          m_failingPlaneCode(failingPlaneCode)
+          m_failingPlaneCode(failingPlaneCode),
+          m_channel(channel)
     {
     }
 
@@ -83,12 +87,14 @@ public:
             return EncodeOutcome::rejected(QStringLiteral("test failure"));
         return EncodeOutcome::accepted(
             {{QByteArray("plane-") + QByteArray::number(target.code.planeCode),
-              0}});
+              0,
+              m_channel}});
     }
 
 private:
     quint32 m_typeCode;
     quint32 m_failingPlaneCode;
+    OutputChannel m_channel;
 };
 
 }  // namespace
@@ -170,6 +176,10 @@ private slots:
             = TagControlRequest{123, 1, QJsonObject{{"trainId", 123}}};
 
         AircraftEncoderRegistry registry;
+        ChannelBindings channels;
+        channels.bind(OutputChannel::Simulator, QStringLiteral("udp-1"));
+        channels.bind(OutputChannel::EnvironmentControl,
+                      QStringLiteral("environment-1"));
         QString error;
         QVERIFY(registry.registerEncoder(std::make_unique<FakeEncoder>(0x7696),
                                          &error));
@@ -177,23 +187,44 @@ private slots:
         QVERIFY(!registry.supports(0x9999, ControlRequestKind::TrainControl));
         QVERIFY(!registry.registerEncoder(std::make_unique<FakeEncoder>(0x7696),
                                           &error));
-        const auto encoded = registry.encode(request, targets);
+        const auto encoded = registry.encode(request, targets, channels);
         QVERIFY2(encoded.error.isEmpty(), qPrintable(encoded.error));
         QCOMPARE(encoded.datagrams.size(), 2);
         QCOMPARE(encoded.datagrams.at(1).planeId, qint64(1002));
+        QCOMPARE(encoded.datagrams.at(1).targetChannelId,
+                 QStringLiteral("udp-1"));
 
         AircraftEncoderRegistry failing;
         QVERIFY(
             failing.registerEncoder(std::make_unique<FakeEncoder>(0x7696, 2),
                                     &error));
-        const auto rejected = failing.encode(request, targets);
+        const auto rejected = failing.encode(request, targets, channels);
         QCOMPARE(rejected.status, ControlStatus::UnprocessableContent);
         QVERIFY(rejected.datagrams.isEmpty());
 
         AircraftEncoderRegistry unsupported;
-        const auto missing = unsupported.encode(request, targets);
+        const auto missing = unsupported.encode(request, targets, channels);
         QCOMPARE(missing.status, ControlStatus::NotImplemented);
         QVERIFY(missing.datagrams.isEmpty());
+
+        AircraftEncoderRegistry environment;
+        QVERIFY(environment.registerEncoder(
+            std::make_unique<FakeEncoder>(
+                0x7696, 0, OutputChannel::EnvironmentControl),
+            &error));
+        const auto environmentResult
+            = environment.encode(request, targets, channels);
+        QVERIFY2(environmentResult.error.isEmpty(),
+                 qPrintable(environmentResult.error));
+        QCOMPARE(environmentResult.datagrams.size(), 2);
+        QCOMPARE(environmentResult.datagrams.constFirst().targetChannelId,
+                 QStringLiteral("environment-1"));
+
+        const ChannelBindings noChannels;
+        const auto unavailable
+            = registry.encode(request, targets, noChannels);
+        QCOMPARE(unavailable.status, ControlStatus::InternalServerError);
+        QVERIFY(unavailable.datagrams.isEmpty());
     }
 
     void stateTwoSeparatesEngineAndAircraftMessages()
@@ -216,8 +247,9 @@ private slots:
         EngineMessageEncoder engineEncoder;
         const auto enginePayload = engineEncoder.encode(request);
         QVERIFY(enginePayload.has_value());
-        QCOMPARE(enginePayload->size(), 14);
-        QCOMPARE(*enginePayload, QByteArray("Initialization"));
+        QCOMPARE(enginePayload->payload.size(), 14);
+        QCOMPARE(enginePayload->payload, QByteArray("Initialization"));
+        QCOMPARE(enginePayload->channel, OutputChannel::SimulationEngine);
 
         train.state = 3;
         QVERIFY(!engineEncoder.encode(ControlRequest{train}).has_value());
