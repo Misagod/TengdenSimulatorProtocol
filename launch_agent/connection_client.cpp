@@ -48,6 +48,7 @@ ConnectionClient::ConnectionClient(AgentConfig config, QObject* parent)
         m_instanceId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         m_sessionId.clear();
         m_sequence = 0;
+        emit connectionStateChanged(QStringLiteral("handshaking"));
         auto hello = AgentProtocol::makeMessage(
             QStringLiteral("hello"),
             QJsonObject{{"hostId", double(m_config.hostId)},
@@ -81,6 +82,7 @@ ConnectionClient::ConnectionClient(AgentConfig config, QObject* parent)
                 m_heartbeatTimer.stop();
                 m_sessionId.clear();
                 m_decoder.reset();
+                emit connectionStateChanged(QStringLiteral("reconnecting"));
                 qInfo().noquote()
                     << QStringLiteral("TCP disconnected: server=%1:%2")
                            .arg(m_config.serverHost)
@@ -101,6 +103,18 @@ ConnectionClient::ConnectionClient(AgentConfig config, QObject* parent)
             &LaunchExecutor::softwareStatus,
             this,
             &ConnectionClient::status);
+    connect(&m_executor,
+            &LaunchExecutor::softwareStatus,
+            this,
+            &ConnectionClient::softwareStatusChanged);
+    connect(&m_executor,
+            &LaunchExecutor::launchBatchAccepted,
+            this,
+            &ConnectionClient::launchBatchAccepted);
+    connect(&m_executor,
+            &LaunchExecutor::launchCommandFinished,
+            this,
+            &ConnectionClient::launchCommandFinished);
 }
 
 void ConnectionClient::start()
@@ -115,6 +129,7 @@ void ConnectionClient::connectNow()
     qInfo().noquote() << QStringLiteral("Connecting to Protocol: %1:%2")
                              .arg(m_config.serverHost)
                              .arg(m_config.serverPort);
+    emit connectionStateChanged(QStringLiteral("connecting"));
     m_socket.connectToHost(m_config.serverHost, m_config.serverPort);
     m_connectTimer.start(m_config.connectTimeoutMs);
 }
@@ -169,6 +184,7 @@ void ConnectionClient::handle(const AgentProtocol::Message& message)
         const auto heartbeatIntervalMs
             = message.body.value("heartbeatIntervalMs").toInt(3000);
         m_heartbeatTimer.start(heartbeatIntervalMs);
+        emit connectionStateChanged(QStringLiteral("online"));
         qInfo().noquote() << QStringLiteral(
                                  "Handshake completed: hostId=%1 sessionId=%2 "
                                  "heartbeatIntervalMs=%3")

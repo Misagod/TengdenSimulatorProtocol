@@ -175,7 +175,7 @@ void WindowsProcessManager::launch(const QString& commandId)
             nullptr,
             nullptr,
             FALSE,
-            CREATE_SUSPENDED,
+            CREATE_SUSPENDED | CREATE_NEW_CONSOLE,
             nullptr,
             directory.c_str(),
             &startup,

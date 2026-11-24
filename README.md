@@ -1,7 +1,7 @@
 # Tengden Simulator Protocol and Launch Agent
 
 This repository builds the bidirectional DataRelay plugin
-`builtin.tengden-simulator` and the Windows console application
+`builtin.tengden-simulator` and the Windows desktop application
 `tengden_launch_agent.exe`. The plugin validates training-control requests,
 builds a catalog of every participating aircraft, coordinates software startup
 on every participating host, and routes later commands to the correct aircraft.
@@ -119,10 +119,10 @@ response.
 
 ## Launch Agent deployment
 
-Install the generated `bin/tengden_launch_agent.exe`, its deployed Qt runtime,
-and copy `share/tengden-simulator/launch-agent.example.json` to a writable
-configuration location. Set the numeric host ID to the corresponding
-`hosts[].id` in training publications:
+Install the generated `bin/tengden_launch_agent.exe` and its deployed Qt
+runtime. The installed configuration is located at
+`config/launch-agent.json`, relative to the installation root. Set the numeric
+host ID to the corresponding `hosts[].id` in training publications:
 
 ```json
 {
@@ -135,12 +135,21 @@ configuration location. Set the numeric host ID to the corresponding
 }
 ```
 
-Run the Agent in the logged-in training user's desktop session so that started
-software can display its UI:
+Run or double-click the Agent in the logged-in training user's desktop session
+so that started software can display its UI. No command-line arguments are
+required; a missing or invalid fixed configuration file is reported in a
+startup dialog.
 
-```powershell
-tengden_launch_agent.exe --config C:/ProgramData/Tengden/launch-agent.json
-```
+The Agent opens an MD3 status window showing the Protocol connection and every
+currently managed software instance. Closing the window keeps the Agent running
+in the Windows notification area; use the tray icon to reopen it or open the
+log directory. Selecting Exit asks for confirmation and then stops every
+managed process before terminating the Agent.
+
+Daily logs are written to the user's local application-data directory under
+`Tengden/tengden_launch_agent/logs`. Log files are named
+`launch-agent-YYYY-MM-DD.log`, and files that are 14 days old are removed at
+startup. The Agent does not require or attach to a console.
 
 Use Task Scheduler or the user's startup folder for automatic startup. Do not
 run it as a Windows service. Permit outbound TCP access to the configured
@@ -153,9 +162,10 @@ launch batches concurrently, including separate instances of the same software.
 Invalid tasks and duplicate software IDs or paths within one batch are rejected.
 `maxConcurrentLaunches` defaults to 16 and
 accepts values from 1 through 256. Each batch is cancelled independently by
-its launch command ID. Processes are created suspended, assigned to a Windows Job Object with
-`KILL_ON_JOB_CLOSE`, and then resumed. Closing or terminating the Agent also
-terminates every process it launched.
+its launch command ID. Processes are created suspended with an independent
+console, assigned to a Windows Job Object with `KILL_ON_JOB_CLOSE`, and then
+resumed. Exiting or terminating the Agent also terminates every process it
+launched; merely closing the status window does not.
 
 ## TCP wire protocol
 
@@ -168,11 +178,13 @@ idempotent for the Agent process lifetime.
 ## Build and test
 
 Requirements are CMake 3.24+, a C++17 Windows x64 compiler, Qt 6.9 Core,
-Network and Test, and DataRelaySdk 3.x API 4 / ABI 7.
+Network, Quick, Quick Controls, Widgets and Test, DataRelaySdk 3.x API 4 / ABI
+7, and the installed md3 QML package.
 
 ```powershell
 cmake --preset windows-msvc-debug `
   -DDataRelaySdk_DIR=D:/path/to/lib/cmake/DataRelaySdk `
+  -DMD3_ROOT=D:/path/to/md3 `
   -DCMAKE_PREFIX_PATH=D:/path/to/Qt/6.9.3/msvc2022_64
 cmake --build --preset windows-msvc-debug
 ctest --preset windows-msvc-debug

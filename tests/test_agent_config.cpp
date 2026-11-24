@@ -1,3 +1,5 @@
+#include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -9,6 +11,16 @@ class AgentConfigTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void usesInstallRootConfigPath()
+    {
+        const auto path = QDir::fromNativeSeparators(defaultAgentConfigPath());
+        const auto expected = QDir::fromNativeSeparators(QDir::cleanPath(
+            QDir(QCoreApplication::applicationDirPath())
+                .absoluteFilePath(
+                    QStringLiteral("../config/launch-agent.json"))));
+        QCOMPARE(path, expected);
+    }
+
     void loadsValidConfiguration()
     {
         QTemporaryDir directory;

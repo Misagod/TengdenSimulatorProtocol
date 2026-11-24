@@ -94,6 +94,7 @@ AgentProtocol::Message LaunchExecutor::launch(
                                  .arg(request.messageId)
                                  .arg(tasks.size());
         m_knownLaunchCommands.insert(request.messageId);
+        emit launchBatchAccepted(request.messageId, tasks);
 
         // Start only after the acknowledgement has been cached for safe retries.
         QTimer::singleShot(
@@ -167,6 +168,7 @@ void LaunchExecutor::clearCommand(const QString& commandId)
             iterator = m_statuses.erase(iterator);
         else
             ++iterator;
+    emit launchCommandFinished(commandId);
 }
 
 }  // namespace TengdenSimulator::LaunchAgent

@@ -14,6 +14,7 @@ struct AgentConfig
     int maxConcurrentLaunches = 16;
 };
 
+QString defaultAgentConfigPath();
 bool loadAgentConfig(const QString& path, AgentConfig* config, QString* error);
 
 }  // namespace TengdenSimulator::LaunchAgent

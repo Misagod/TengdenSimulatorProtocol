@@ -22,11 +22,16 @@ endif()
 
 set(DATARELAY_SDK_ROOT "$ENV{DATARELAY_SDK_ROOT}" CACHE PATH
     "Installed Data Relay SDK prefix")
+set(MD3_ROOT "$ENV{MD3_ROOT}" CACHE PATH
+    "Installed md3 package prefix (for example D:/DevelopKits/vendor/md3)")
 if(POLICY CMP0144)
     cmake_policy(SET CMP0144 NEW)
 endif()
 if(DATARELAY_SDK_ROOT)
     list(PREPEND CMAKE_PREFIX_PATH "${DATARELAY_SDK_ROOT}")
+endif()
+if(MD3_ROOT)
+    list(PREPEND CMAKE_PREFIX_PATH "${MD3_ROOT}")
 endif()
 
 set(CMAKE_DEBUG_POSTFIX "d" CACHE STRING
@@ -162,11 +167,21 @@ endif()
 datarelay_configure_plugin(tengden_simulator_protocol)
 
 if(WIN32)
+    enable_language(RC)
+    find_package(Qt6 6.9 REQUIRED COMPONENTS
+        LinguistTools Quick QuickControls2 Widgets)
+    find_package(md3 CONFIG REQUIRED)
     add_library(tengden_launch_agent_core STATIC
         launch_agent/agent_config.hpp
         launch_agent/agent_config.cpp
+        launch_agent/agent_ui_model.hpp
+        launch_agent/agent_ui_model.cpp
         launch_agent/connection_client.hpp
         launch_agent/connection_client.cpp
+        launch_agent/file_logger.hpp
+        launch_agent/file_logger.cpp
+        launch_agent/language_manager.hpp
+        launch_agent/language_manager.cpp
         launch_agent/launch_executor.hpp
         launch_agent/launch_executor.cpp
         launch_agent/windows_process_manager.hpp
@@ -176,9 +191,43 @@ if(WIN32)
     target_link_libraries(tengden_launch_agent_core PUBLIC
         tengden_launch_agent_protocol Qt6::Network Shell32)
     tengden_enable_warnings(tengden_launch_agent_core)
-    qt_add_executable(tengden_launch_agent launch_agent/main.cpp)
+    qt_add_executable(tengden_launch_agent WIN32
+        launch_agent/main.cpp
+        launch_agent/application_controller.hpp
+        launch_agent/application_controller.cpp
+        launch_agent/assets/launch_agent.rc)
+    set_source_files_properties(
+        launch_agent/qml/LayoutMetrics.qml
+        launch_agent/qml/Motion.qml
+        PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+    qt_add_qml_module(tengden_launch_agent
+        URI Tengden.LaunchAgent
+        VERSION 1.0
+        QML_FILES
+            launch_agent/qml/LayoutMetrics.qml
+            launch_agent/qml/Motion.qml
+            launch_agent/qml/Main.qml
+            launch_agent/qml/components/ResponsiveLayoutTransition.qml)
+    qt_add_resources(tengden_launch_agent launch_agent_assets
+        PREFIX "/launch_agent"
+        BASE "launch_agent/assets"
+        FILES
+            launch_agent/assets/agent-48.png
+            launch_agent/assets/agent-96.png)
+    qt_add_translations(tengden_launch_agent
+        TS_FILES translations/launch_agent_zh_CN.ts
+        RESOURCE_PREFIX "/i18n"
+        SOURCES
+            launch_agent/main.cpp
+            launch_agent/application_controller.cpp
+            launch_agent/qml/Main.qml)
     target_link_libraries(tengden_launch_agent PRIVATE
-        tengden_launch_agent_core)
+        tengden_launch_agent_core
+        Qt6::Quick
+        Qt6::QuickControls2
+        Qt6::Widgets)
+    md3_link_core(tengden_launch_agent)
+    qt_import_qml_plugins(tengden_launch_agent)
     tengden_enable_warnings(tengden_launch_agent)
     if(MSVC)
         target_compile_options(tengden_launch_agent_core PRIVATE
@@ -296,6 +345,18 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                 ENVIRONMENT "QT_FATAL_WARNINGS=0"
                 ENVIRONMENT_MODIFICATION
                 "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+            qt_add_executable(tengden_agent_ui_tests
+                tests/test_agent_ui.cpp)
+            tengden_enable_warnings(tengden_agent_ui_tests)
+            target_link_libraries(tengden_agent_ui_tests PRIVATE
+                tengden_launch_agent_core Qt6::Test)
+            add_test(NAME tengden_agent_ui_tests
+                COMMAND tengden_agent_ui_tests)
+            set_tests_properties(tengden_agent_ui_tests PROPERTIES
+                TIMEOUT 30
+                ENVIRONMENT "QT_FATAL_WARNINGS=0"
+                ENVIRONMENT_MODIFICATION
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
         endif()
     endif()
 endif()
@@ -306,11 +367,12 @@ install(TARGETS tengden_simulator_protocol
 if(WIN32)
     install(TARGETS tengden_launch_agent
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-    qt_generate_deploy_app_script(
+    qt_generate_deploy_qml_app_script(
         TARGET tengden_launch_agent
         OUTPUT_SCRIPT tengden_launch_agent_deploy_script
         NO_UNSUPPORTED_PLATFORM_ERROR)
     install(SCRIPT ${tengden_launch_agent_deploy_script})
     install(FILES launch_agent/launch-agent.example.json
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/tengden-simulator)
+        DESTINATION config
+        RENAME launch-agent.json)
 endif()

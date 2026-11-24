@@ -1,4 +1,6 @@
+#include <QCoreApplication>
 #include <QFile>
+#include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <cmath>
@@ -31,6 +33,13 @@ bool integer(const QJsonObject& object,
 }
 
 }  // namespace
+
+QString defaultAgentConfigPath()
+{
+    return QDir::cleanPath(
+        QDir(QCoreApplication::applicationDirPath())
+            .absoluteFilePath(QStringLiteral("../config/launch-agent.json")));
+}
 
 bool loadAgentConfig(const QString& path, AgentConfig* config, QString* error)
 {

@@ -240,8 +240,21 @@ private slots:
         config.serverPort = server.serverPort();
         config.connectTimeoutMs = 1000;
         ConnectionClient client(config);
+        QSignalSpy connectionStates(
+            &client, &ConnectionClient::connectionStateChanged);
+        const auto hasConnectionState = [&connectionStates](
+                                            const QString& expected) {
+            for (const auto& arguments : connectionStates)
+                if (!arguments.isEmpty()
+                    && arguments.first().toString() == expected)
+                    return true;
+            return false;
+        };
         client.start();
+        QVERIFY(hasConnectionState(QStringLiteral("connecting")));
         QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            hasConnectionState(QStringLiteral("handshaking")), 3000);
         auto* socket = server.nextPendingConnection();
         QVERIFY(socket);
         QByteArray received = socket->readAll();
@@ -275,6 +288,8 @@ private slots:
         received.clear();
         socket->write(frame(encodeMessage(ack)));
         socket->flush();
+        QTRY_VERIFY_WITH_TIMEOUT(
+            hasConnectionState(QStringLiteral("online")), 3000);
         QTRY_VERIFY_WITH_TIMEOUT(!received.isEmpty(), 3000);
         frames = decoder.append(received, &error);
         QVERIFY(!frames.isEmpty());
@@ -291,6 +306,8 @@ private slots:
         QElapsedTimer reconnectElapsed;
         reconnectElapsed.start();
         socket->abort();
+        QTRY_VERIFY_WITH_TIMEOUT(
+            hasConnectionState(QStringLiteral("reconnecting")), 1000);
         QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 2500);
         QVERIFY(reconnectElapsed.elapsed() >= 800);
         QVERIFY(reconnectElapsed.elapsed() < 2500);

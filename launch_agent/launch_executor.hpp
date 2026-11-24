@@ -22,6 +22,9 @@ public:
 
 signals:
     void softwareStatus(const QJsonObject& status);
+    void launchBatchAccepted(const QString& commandId,
+                             const QJsonArray& tasks);
+    void launchCommandFinished(const QString& commandId);
 
 private:
     AgentProtocol::Message launch(const AgentProtocol::Message& request);

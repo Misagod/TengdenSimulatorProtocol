@@ -22,6 +22,11 @@ public:
 
 signals:
     void reconnectScheduled(int delayMs);
+    void connectionStateChanged(const QString& state);
+    void launchBatchAccepted(const QString& commandId,
+                             const QJsonArray& tasks);
+    void softwareStatusChanged(const QJsonObject& status);
+    void launchCommandFinished(const QString& commandId);
 
 private:
     void connectNow();
