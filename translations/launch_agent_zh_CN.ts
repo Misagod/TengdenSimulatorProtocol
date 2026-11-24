@@ -9,6 +9,8 @@
     <message><source>Simplified Chinese</source><translation>简体中文</translation></message>
     <message><source>English</source><translation>English</translation></message>
     <message><source>Choose theme color</source><translation>选择主题色</translation></message>
+    <message><source>Use light theme</source><translation>使用浅色主题</translation></message>
+    <message><source>Use dark theme</source><translation>使用深色主题</translation></message>
     <message><source>Choose a seed color to generate the Material Design 3 color scheme.</source><translation>选择一种颜色生成应用的 Material Design 3 配色。</translation></message>
     <message><source>Purple</source><translation>紫色</translation></message>
     <message><source>Blue</source><translation>蓝色</translation></message>
@@ -17,6 +19,7 @@
     <message><source>Red</source><translation>红色</translation></message>
     <message><source>Done</source><translation>完成</translation></message>
     <message><source>Open log folder</source><translation>打开日志目录</translation></message>
+    <message><source>About Agent</source><translation>关于 Agent</translation></message>
     <message><source>Agent status</source><translation>Agent 状态</translation></message>
     <message><source>Online</source><translation>在线</translation></message>
     <message><source>Connecting</source><translation>连接中</translation></message>
@@ -45,6 +48,13 @@
     <message><source>Exiting stops all software currently managed by Agent. Close the window to keep Agent running in the system tray.</source><translation>退出会停止 Agent 当前管理的全部软件。关闭窗口可让 Agent 继续在系统托盘运行。</translation></message>
     <message><source>Stop and exit</source><translation>停止并退出</translation></message>
     <message><source>Cancel</source><translation>取消</translation></message>
+    <message><source>About</source><translation>关于</translation></message>
+    <message><source>Close</source><translation>关闭</translation></message>
+    <message><source>A desktop agent for managing software launched by Tengden Simulator Protocol.</source><translation>用于管理 Tengden Simulator Protocol 所启动软件的桌面 Agent。</translation></message>
+    <message><source>Version %1</source><translation>版本 %1</translation></message>
+    <message><source>Host ID: %1</source><translation>Host ID：%1</translation></message>
+    <message><source>Protocol server: %1</source><translation>Protocol 服务端：%1</translation></message>
+    <message><source>Interface fonts: Roboto (Latin) and HarmonyOS Sans SC (Chinese).&#10;Roboto is licensed under the SIL Open Font License 1.1. HarmonyOS Sans is distributed under its accompanying font license. License files are included with the application.</source><translation>界面字体：Roboto（拉丁字符）和 HarmonyOS Sans SC（中文）。&#10;Roboto 使用 SIL Open Font License 1.1；HarmonyOS Sans 按其随附字体许可证分发。许可证文件已包含在应用程序中。</translation></message>
   </context>
   <context>
     <name>TengdenSimulator::LaunchAgent::ApplicationController</name>

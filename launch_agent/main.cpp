@@ -27,16 +27,37 @@ void showStartupError(const QString& message)
 
 void installInterfaceFont(QApplication& application)
 {
-    QFontDatabase::setApplicationFallbackFontFamilies(
-        QChar::Script_Han,
-        {QStringLiteral("Microsoft YaHei UI"),
-         QStringLiteral("Microsoft YaHei")});
-    QFont font;
-    font.setFamilies({QStringLiteral("Segoe UI Variable"),
-                      QStringLiteral("Segoe UI"),
-                      QStringLiteral("Microsoft YaHei UI")});
-    font.setStyleStrategy(QFont::PreferAntialias);
-    application.setFont(font);
+    const auto registerFont = [](const QString& resource) {
+        const int fontId = QFontDatabase::addApplicationFont(resource);
+        if (fontId < 0) return QString{};
+        const auto families = QFontDatabase::applicationFontFamilies(fontId);
+        return families.isEmpty() ? QString{} : families.constFirst();
+    };
+
+    const QString robotoFamily
+        = registerFont(QStringLiteral(":/fonts/Roboto-Variable.ttf"));
+    QString harmonyFamily;
+    const QStringList harmonyFontResources{
+        QStringLiteral(":/fonts/HarmonyOS_Sans_SC_Regular.ttf"),
+        QStringLiteral(":/fonts/HarmonyOS_Sans_SC_Medium.ttf"),
+        QStringLiteral(":/fonts/HarmonyOS_Sans_SC_Bold.ttf")};
+    for (const auto& fontResource : harmonyFontResources)
+    {
+        const auto family = registerFont(fontResource);
+        if (harmonyFamily.isEmpty()) harmonyFamily = family;
+    }
+    if (robotoFamily.isEmpty()) return;
+
+    if (!harmonyFamily.isEmpty())
+        QFontDatabase::setApplicationFallbackFontFamilies(
+            QChar::Script_Han,
+            {harmonyFamily});
+    QFont interfaceFont(
+        harmonyFamily.isEmpty()
+            ? QStringList{robotoFamily}
+            : QStringList{robotoFamily, harmonyFamily});
+    interfaceFont.setStyleStrategy(QFont::PreferAntialias);
+    application.setFont(interfaceFont);
 }
 
 }  // namespace
@@ -140,6 +161,9 @@ int main(int argc, char* argv[])
             QStringLiteral("AppController"), &controller);
         engine.rootContext()->setContextProperty(
             QStringLiteral("LanguageManager"), &languageManager);
+        engine.setInitialProperties(
+            {{QStringLiteral("productVersion"),
+              QCoreApplication::applicationVersion()}});
         engine.loadFromModule(QStringLiteral("Tengden.LaunchAgent"),
                               QStringLiteral("Main"));
         if (engine.rootObjects().isEmpty())

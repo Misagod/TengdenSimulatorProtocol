@@ -214,6 +214,16 @@ if(WIN32)
         FILES
             launch_agent/assets/agent-48.png
             launch_agent/assets/agent-96.png)
+    qt_add_resources(tengden_launch_agent launch_agent_fonts
+        PREFIX "/fonts"
+        BASE "launch_agent/assets/fonts"
+        FILES
+            launch_agent/assets/fonts/Roboto-Variable.ttf
+            launch_agent/assets/fonts/Roboto_OFL.txt
+            launch_agent/assets/fonts/HarmonyOS_Sans_SC_Regular.ttf
+            launch_agent/assets/fonts/HarmonyOS_Sans_SC_Medium.ttf
+            launch_agent/assets/fonts/HarmonyOS_Sans_SC_Bold.ttf
+            launch_agent/assets/fonts/HarmonyOS_Sans_LICENSE.txt)
     qt_add_translations(tengden_launch_agent
         TS_FILES translations/launch_agent_zh_CN.ts
         RESOURCE_PREFIX "/i18n"
@@ -367,6 +377,11 @@ install(TARGETS tengden_simulator_protocol
 if(WIN32)
     install(TARGETS tengden_launch_agent
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(FILES
+        launch_agent/assets/fonts/HarmonyOS_Sans_LICENSE.txt
+        launch_agent/assets/fonts/Roboto_OFL.txt
+        DESTINATION
+            ${CMAKE_INSTALL_DATADIR}/licenses/TengdenLaunchAgent)
     qt_generate_deploy_qml_app_script(
         TARGET tengden_launch_agent
         OUTPUT_SCRIPT tengden_launch_agent_deploy_script

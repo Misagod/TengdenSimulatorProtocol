@@ -1,6 +1,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QDesktopServices>
+#include <QFont>
 #include <QIcon>
 #include <QMenu>
 #include <QUrl>
@@ -18,6 +19,13 @@ ApplicationController::ApplicationController(AgentUiModel* model,
       m_logDirectory(std::move(logDirectory)),
       m_menu(new QMenu)
 {
+    QFont menuFont = m_menu->font();
+    if (menuFont.pointSizeF() > 2.0)
+        menuFont.setPointSizeF(menuFont.pointSizeF() - 2.0);
+    else if (menuFont.pixelSize() > 4)
+        menuFont.setPixelSize(menuFont.pixelSize() - 4);
+    m_menu->setFont(menuFont);
+
     QIcon icon;
     icon.addFile(QStringLiteral(":/launch_agent/agent-48.png"));
     icon.addFile(QStringLiteral(":/launch_agent/agent-96.png"));

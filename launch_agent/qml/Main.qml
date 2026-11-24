@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls as QQC
 import QtQuick.Layouts
 import QtCore
 import md3.Core
@@ -7,9 +6,12 @@ import md3.Core
 Window {
     id: root
     objectName: "mainWindow"
+    required property string productVersion
 
     property bool requestedCompact: width < LayoutMetrics.compactBreakpoint
     readonly property bool compactLayout: layoutTransition.displayedCompact
+    property Item topBarTooltipTarget: null
+    property string topBarTooltipText: ""
     readonly property int translationRevision: LanguageManager.revision
     readonly property var themeColors: {
         const revision = translationRevision;
@@ -94,6 +96,23 @@ Window {
         return state === "running" ? "play_circle" : state === "failed" ? "error" : state === "stopping" ? "stop_circle" : "pending";
     }
 
+    function updateTopBarTooltip(target, text, active) {
+        if (active) {
+            topBarTooltipCloseDelay.stop()
+            topBarTooltipTarget = target
+            topBarTooltipText = text
+            if (topBarTooltip.visible) {
+                topBarTooltipDelay.stop()
+                topBarTooltip.open()
+            } else {
+                topBarTooltipDelay.restart()
+            }
+        } else if (topBarTooltipTarget === target) {
+            topBarTooltipDelay.stop()
+            topBarTooltipCloseDelay.restart()
+        }
+    }
+
     onWidthChanged: requestedCompact = width < LayoutMetrics.compactBreakpoint
     onClosing: function (close) {
         if (!AppController.quitting) {
@@ -136,6 +155,7 @@ Window {
 
     Item {
         id: appBar
+        z: 100
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
@@ -163,8 +183,14 @@ Window {
                 icon: "language"
                 type: "standard"
                 Accessible.name: qsTr("Choose language")
-                QQC.ToolTip.visible: hovered
-                QQC.ToolTip.text: Accessible.name
+                onHoveredChanged: root.updateTopBarTooltip(
+                                      languageButton,
+                                      languageButton.Accessible.name,
+                                      hovered || focused)
+                onFocusedChanged: root.updateTopBarTooltip(
+                                      languageButton,
+                                      languageButton.Accessible.name,
+                                      hovered || focused)
                 onClicked: languageDialog.open()
             }
 
@@ -174,9 +200,35 @@ Window {
                 icon: "palette"
                 type: "standard"
                 Accessible.name: qsTr("Choose theme color")
-                QQC.ToolTip.visible: hovered
-                QQC.ToolTip.text: Accessible.name
+                onHoveredChanged: root.updateTopBarTooltip(
+                                      themeColorButton,
+                                      themeColorButton.Accessible.name,
+                                      hovered || focused)
+                onFocusedChanged: root.updateTopBarTooltip(
+                                      themeColorButton,
+                                      themeColorButton.Accessible.name,
+                                      hovered || focused)
                 onClicked: themeColorDialog.open()
+            }
+
+            IconButton {
+                id: themeModeButton
+                objectName: "themeModeButton"
+                icon: StyleManager.isDarkTheme ? "light_mode" : "dark_mode"
+                type: "standard"
+                Accessible.name: StyleManager.isDarkTheme
+                                 ? qsTr("Use light theme")
+                                 : qsTr("Use dark theme")
+                onHoveredChanged: root.updateTopBarTooltip(
+                                      themeModeButton,
+                                      themeModeButton.Accessible.name,
+                                      hovered || focused)
+                onFocusedChanged: root.updateTopBarTooltip(
+                                      themeModeButton,
+                                      themeModeButton.Accessible.name,
+                                      hovered || focused)
+                onClicked: StyleManager.isDarkTheme
+                           = !StyleManager.isDarkTheme
             }
 
             IconButton {
@@ -185,10 +237,71 @@ Window {
                 icon: "folder_open"
                 type: "standard"
                 Accessible.name: qsTr("Open log folder")
-                QQC.ToolTip.visible: hovered
-                QQC.ToolTip.text: Accessible.name
+                onHoveredChanged: root.updateTopBarTooltip(
+                                      logButton,
+                                      logButton.Accessible.name,
+                                      hovered || focused)
+                onFocusedChanged: root.updateTopBarTooltip(
+                                      logButton,
+                                      logButton.Accessible.name,
+                                      hovered || focused)
                 onClicked: AppController.openLogDirectory()
             }
+
+            IconButton {
+                id: aboutButton
+                objectName: "aboutButton"
+                icon: "info"
+                type: "standard"
+                Accessible.name: qsTr("About Agent")
+                onHoveredChanged: root.updateTopBarTooltip(
+                                      aboutButton,
+                                      aboutButton.Accessible.name,
+                                      hovered || focused)
+                onFocusedChanged: root.updateTopBarTooltip(
+                                      aboutButton,
+                                      aboutButton.Accessible.name,
+                                      hovered || focused)
+                onClicked: aboutDialog.open()
+            }
+        }
+
+        Timer {
+            id: topBarTooltipDelay
+            interval: 500
+            repeat: false
+            onTriggered: {
+                if (root.topBarTooltipTarget)
+                    topBarTooltip.open()
+            }
+        }
+
+        Timer {
+            id: topBarTooltipCloseDelay
+            interval: 120
+            repeat: false
+            onTriggered: topBarTooltip.close()
+        }
+
+        ToolTip {
+            id: topBarTooltip
+            text: root.topBarTooltipText
+            timeout: 0
+            x: {
+                if (!root.topBarTooltipTarget)
+                    return 0
+                const center = root.topBarTooltipTarget.mapToItem(
+                                 appBar,
+                                 root.topBarTooltipTarget.width / 2,
+                                 0).x
+                return Math.max(8,
+                                Math.min(appBar.width - width - 8,
+                                         center - width / 2))
+            }
+            y: root.topBarTooltipTarget
+               ? root.topBarTooltipTarget.mapToItem(
+                     appBar, 0, root.topBarTooltipTarget.height + 4).y
+               : 0
         }
     }
 
@@ -243,9 +356,9 @@ Window {
                 Text {
                     text: root.connectionLabel(AgentModel.connectionState)
                     color: Theme.color.onSurfaceColor
-                    font.family: Theme.typography.titleLarge.family
-                    font.pixelSize: Theme.typography.titleLarge.size
-                    font.weight: Theme.typography.titleLarge.weight
+                    font.family: Theme.typography.titleMedium.family
+                    font.pixelSize: Theme.typography.titleMedium.size
+                    font.weight: Theme.typography.titleMedium.weight
                 }
 
                 Text {
@@ -388,9 +501,9 @@ Window {
                         Text {
                             text: qsTr("Running software")
                             color: Theme.color.onSurfaceColor
-                            font.family: Theme.typography.titleLarge.family
-                            font.pixelSize: Theme.typography.titleLarge.size
-                            font.weight: Theme.typography.titleLarge.weight
+                            font.family: Theme.typography.titleMedium.family
+                            font.pixelSize: Theme.typography.titleMedium.size
+                            font.weight: Theme.typography.titleMedium.weight
                         }
                         Text {
                             text: qsTr("Software instances currently managed by Agent")
@@ -412,7 +525,17 @@ Window {
                         spacing: 12
                         clip: true
                         model: AgentModel
-                        boundsBehavior: Flickable.StopAtBounds
+                        boundsBehavior: Flickable.DragAndOvershootBounds
+                        boundsMovement: Flickable.FollowBoundsBehavior
+
+                        rebound: Transition {
+                            NumberAnimation {
+                                properties: "x,y"
+                                duration: Motion.scrollReboundDuration
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: Motion.emphasizedDecelerate
+                            }
+                        }
 
                         delegate: Card {
                             required property string name
@@ -426,6 +549,7 @@ Window {
 
                             width: softwareList.width
                             height: reason.length > 0 ? 80 : 106
+                            type: "filled"
                             radius: Theme.shape.cornerLarge
                             color: Theme.color.surfaceContainer
 
@@ -537,8 +661,8 @@ Window {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: qsTr("No software is currently running")
                             color: Theme.color.onSurfaceVariantColor
-                            font.family: Theme.typography.bodyLarge.family
-                            font.pixelSize: Theme.typography.bodyLarge.size
+                            font.family: Theme.typography.bodyMedium.family
+                            font.pixelSize: Theme.typography.bodyMedium.size
                         }
                     }
                 }
@@ -551,6 +675,78 @@ Window {
         target: mainContent
         active: root.visible
         compact: root.requestedCompact
+    }
+
+    Dialog {
+        id: aboutDialog
+        objectName: "aboutDialog"
+        title: qsTr("About")
+        icon: "info"
+        acceptText: qsTr("Close")
+        showRejectButton: false
+
+        ColumnLayout {
+            width: parent.width
+            spacing: 10
+
+            Text {
+                text: qsTr("Tengden Launch Agent")
+                font.family: Theme.typography.titleLarge.family
+                font.pixelSize: Theme.typography.titleLarge.size
+                font.weight: Theme.typography.titleLarge.weight
+                color: Theme.color.onSurfaceColor
+                Layout.fillWidth: true
+            }
+
+            Text {
+                text: qsTr("A desktop agent for managing software launched by Tengden Simulator Protocol.")
+                font.family: Theme.typography.bodyMedium.family
+                font.pixelSize: Theme.typography.bodyMedium.size
+                font.weight: Theme.typography.bodyMedium.weight
+                color: Theme.color.onSurfaceVariantColor
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Text {
+                text: qsTr("Version %1").arg(root.productVersion)
+                font.family: Theme.typography.labelLarge.family
+                font.pixelSize: Theme.typography.labelLarge.size
+                font.weight: Theme.typography.labelLarge.weight
+                color: Theme.color.primary
+                Layout.fillWidth: true
+            }
+
+            Text {
+                text: qsTr("Host ID: %1").arg(AgentModel.hostId)
+                font.family: Theme.typography.bodyMedium.family
+                font.pixelSize: Theme.typography.bodyMedium.size
+                font.weight: Theme.typography.bodyMedium.weight
+                color: Theme.color.onSurfaceColor
+                Layout.fillWidth: true
+            }
+
+            Text {
+                text: qsTr("Protocol server: %1").arg(AgentModel.serverAddress)
+                font.family: Theme.typography.bodyMedium.family
+                font.pixelSize: Theme.typography.bodyMedium.size
+                font.weight: Theme.typography.bodyMedium.weight
+                color: Theme.color.onSurfaceColor
+                Layout.fillWidth: true
+            }
+
+            Text {
+                text: qsTr("Interface fonts: Roboto (Latin) and HarmonyOS Sans SC (Chinese).\nRoboto is licensed under the SIL Open Font License 1.1. HarmonyOS Sans is distributed under its accompanying font license. License files are included with the application.")
+                font.family: Theme.typography.labelSmall.family
+                font.pixelSize: Theme.typography.labelSmall.size
+                font.weight: Theme.typography.labelSmall.weight
+                color: Theme.color.onSurfaceVariantColor
+                opacity: 0.72
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+                Layout.topMargin: 8
+            }
+        }
     }
 
     Dialog {
