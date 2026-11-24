@@ -92,6 +92,16 @@ private slots:
                                 &request,
                                 &error),
                  qPrintable(error.message));
+
+        const QJsonObject stop{{"trainId", 123}, {"state", 5}};
+        QVERIFY2(m_parser.parse(controlMessage("/trainControl", stop),
+                                &request,
+                                &error),
+                 qPrintable(error.message));
+        const auto* stopRequest = std::get_if<TrainControlRequest>(&request);
+        QVERIFY(stopRequest);
+        QCOMPARE(stopRequest->state, 5);
+        QVERIFY(stopRequest->aircraft.isEmpty());
     }
 
     void acceptsRegardlessOfTransportMetadata()
@@ -151,6 +161,10 @@ private slots:
         QTest::newRow("publish-fields-on-start")
             << QJsonObject{{"trainId", 123},
                            {"state", 2},
+                           {"subject", QJsonObject{}}};
+        QTest::newRow("publish-fields-on-stop")
+            << QJsonObject{{"trainId", 123},
+                           {"state", 5},
                            {"subject", QJsonObject{}}};
         QTest::newRow("record-fields-on-pause")
             << QJsonObject{{"trainId", 123},

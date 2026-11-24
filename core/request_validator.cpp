@@ -382,7 +382,6 @@ bool validateEvalInfo(const QJsonObject& object, QString* detail)
 
 bool validateOptionalTrainObjects(const QJsonObject& object,
                                   bool requirePublishObjects,
-                                  bool requireEndObjects,
                                   QList<PublishedAircraft>* aircraft,
                                   QString* detail)
 {
@@ -390,7 +389,7 @@ bool validateOptionalTrainObjects(const QJsonObject& object,
     QJsonObject scenario;
     QJsonArray planes;
     QJsonObject engineSeat;
-    const auto requireCommon = requirePublishObjects || requireEndObjects;
+    const auto requireCommon = requirePublishObjects;
 
     if ((requireCommon || object.contains("subject"))
         && (!requiredObject(object, "subject", &subject, detail)
@@ -505,20 +504,18 @@ bool parseTrainControl(const QJsonObject& object,
                 "engineSeat and evalInfo are only valid when state is 1");
         return false;
     }
-    if (state != 1 && state != 5
+    if (state != 1
         && (object.contains("subject") || object.contains("scenario")
             || object.contains("planes")))
     {
         if (detail)
             *detail = QStringLiteral(
-                "subject, scenario and planes are only valid for states 1 and "
-                "5");
+                "subject, scenario and planes are only valid when state is 1");
         return false;
     }
     QList<PublishedAircraft> aircraft;
     if (!validateOptionalTrainObjects(object,
                                       state == 1,
-                                      state == 5,
                                       &aircraft,
                                       detail))
         return false;

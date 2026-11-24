@@ -18,9 +18,56 @@ QString softwarePathKey(qint64 hostId, const QString& path)
     return QStringLiteral("%1:%2").arg(hostId).arg(normalized);
 }
 
+QString quoteWindowsArgument(const QString& argument)
+{
+    QString quoted = QStringLiteral("\"");
+    qsizetype backslashes = 0;
+    for (const auto character : argument)
+    {
+        if (character == u'\\')
+        {
+            ++backslashes;
+            continue;
+        }
+        if (character == u'\"')
+        {
+            quoted += QString(backslashes * 2 + 1, u'\\');
+            quoted += character;
+        }
+        else
+        {
+            quoted += QString(backslashes, u'\\');
+            quoted += character;
+        }
+        backslashes = 0;
+    }
+    quoted += QString(backslashes * 2, u'\\');
+    quoted += u'\"';
+    return quoted;
+}
+
+QString appendArguments(const QString& configured, const QString& appended)
+{
+    if (appended.isEmpty())
+        return configured;
+    if (configured.isEmpty())
+        return appended;
+    return configured + u' ' + appended;
+}
+
+QString engineSeatArguments(const TrainControlRequest& publish)
+{
+    const auto scenarioUrl
+        = publish.source.value("scenario").toObject().value("url").toString();
+    return QStringLiteral("--training-id %1 --scenario-url %2")
+        .arg(publish.trainId)
+        .arg(quoteWindowsArgument(scenarioUrl));
+}
+
 bool appendSeat(const QJsonObject& seat,
                 LaunchTaskOwner owner,
                 const std::optional<AircraftLaunchContext>& aircraft,
+                const QString& additionalArguments,
                 LaunchPlan* plan,
                 QSet<QString>* taskKeys,
                 QSet<QString>* pathKeys,
@@ -75,12 +122,15 @@ bool appendSeat(const QJsonObject& seat,
             }
             taskKeys->insert(taskKey);
             pathKeys->insert(pathKey);
+            const auto arguments
+                = appendArguments(soft.value("paras").toString(),
+                                  additionalArguments);
             batch.tasks.append({owner,
                                 seatId,
                                 softwareId,
                                 soft.value("name").toString(),
                                 soft.value("path").toString(),
-                                soft.value("paras").toString(),
+                                arguments,
                                 soft.value("reportFlag").toString()});
         }
     }
@@ -120,6 +170,7 @@ bool buildLaunchPlan(const TrainControlRequest& publish,
             if (!appendSeat(seatValue.toObject(),
                             LaunchTaskOwner::Aircraft,
                             aircraftContext,
+                            {},
                             &parsed,
                             &taskKeys,
                             &pathKeys,
@@ -129,6 +180,7 @@ bool buildLaunchPlan(const TrainControlRequest& publish,
     if (!appendSeat(publish.source.value("engineSeat").toObject(),
                     LaunchTaskOwner::EngineSeat,
                     std::nullopt,
+                    engineSeatArguments(publish),
                     &parsed,
                     &taskKeys,
                     &pathKeys,

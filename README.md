@@ -44,6 +44,10 @@ identified by its launch command ID. Every host must have a live Agent session a
 its full batch before publication succeeds. Rejection or timeout cancels
 already accepted batches and rolls the publication back.
 
+Every engine-seat software task appends the training context to its configured
+`paras`: `--training-id <trainId> --scenario-url "<scenario.url>"`. Aircraft
+seat software keeps its configured arguments unchanged.
+
 Commands carrying `airplaneId` are routed to that exact plane in the active
 training. Weather, interference, tag, virtual-troop, time and ordinary training
 control commands are broadcast to all participating aircraft. Encoding is

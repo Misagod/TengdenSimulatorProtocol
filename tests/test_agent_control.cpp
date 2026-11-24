@@ -73,6 +73,12 @@ private slots:
                  LaunchTaskOwner::Aircraft);
         QCOMPARE(plan.hosts.value(3001).tasks.last().owner,
                  LaunchTaskOwner::EngineSeat);
+        QCOMPARE(plan.hosts.value(3001).tasks.first().arguments,
+                 QStringLiteral("-p 8080"));
+        QCOMPARE(plan.hosts.value(3001).tasks.last().arguments,
+                 QStringLiteral(
+                     "-p 8080 --training-id 123 --scenario-url "
+                     "\"http://127.0.0.1/scenario.zip\""));
     }
 
     void rejectsDuplicateSoftwareOnHost()
@@ -209,6 +215,10 @@ private slots:
         QVERIFY(engineTask.contains("softwareId"));
         QVERIFY(engineTask.contains("path"));
         QVERIFY(engineTask.contains("arguments"));
+        QCOMPARE(engineTask.value("arguments").toString(),
+                 QStringLiteral(
+                     "-p 8080 --training-id 123 --scenario-url "
+                     "\"http://127.0.0.1/scenario.zip\""));
         QVERIFY(!engineTask.contains("seatId"));
         QVERIFY(!engineTask.contains("reportFlag"));
 
