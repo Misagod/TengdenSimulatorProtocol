@@ -7,6 +7,7 @@ Window {
     id: root
     objectName: "mainWindow"
     required property string productVersion
+    required property bool startHidden
 
     property bool requestedCompact: width < LayoutMetrics.compactBreakpoint
     readonly property bool compactLayout: layoutTransition.displayedCompact
@@ -44,7 +45,7 @@ Window {
         ];
     }
 
-    visible: true
+    visible: !startHidden
     width: 1100
     height: 720
     minimumWidth: LayoutMetrics.windowMinimumWidth
@@ -246,6 +247,23 @@ Window {
                                       logButton.Accessible.name,
                                       hovered || focused)
                 onClicked: AppController.openLogDirectory()
+            }
+
+            IconButton {
+                id: settingsButton
+                objectName: "settingsButton"
+                icon: "settings"
+                type: "standard"
+                Accessible.name: qsTr("Agent settings")
+                onHoveredChanged: root.updateTopBarTooltip(
+                                      settingsButton,
+                                      settingsButton.Accessible.name,
+                                      hovered || focused)
+                onFocusedChanged: root.updateTopBarTooltip(
+                                      settingsButton,
+                                      settingsButton.Accessible.name,
+                                      hovered || focused)
+                onClicked: settingsDialog.open()
             }
 
             IconButton {
@@ -675,6 +693,66 @@ Window {
         target: mainContent
         active: root.visible
         compact: root.requestedCompact
+    }
+
+    Dialog {
+        id: settingsDialog
+        objectName: "settingsDialog"
+        title: qsTr("Agent settings")
+        icon: "settings"
+        acceptText: qsTr("Done")
+        showRejectButton: false
+
+        RowLayout {
+            width: parent.width
+            spacing: 16
+
+            Rectangle {
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
+                radius: 16
+                color: Theme.color.secondaryContainer
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "power_settings_new"
+                    font.family: Theme.iconFont.name
+                    font.pixelSize: 24
+                    color: Theme.color.onSecondaryContainerColor
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+
+                Text {
+                    text: qsTr("Launch at startup")
+                    font.family: Theme.typography.bodyLarge.family
+                    font.pixelSize: Theme.typography.bodyLarge.size
+                    font.weight: Theme.typography.bodyLarge.weight
+                    color: Theme.color.onSurfaceColor
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: qsTr("Start Agent in the system tray when you sign in to Windows.")
+                    font.family: Theme.typography.bodySmall.family
+                    font.pixelSize: Theme.typography.bodySmall.size
+                    font.weight: Theme.typography.bodySmall.weight
+                    color: Theme.color.onSurfaceVariantColor
+                    wrapMode: Text.Wrap
+                }
+            }
+
+            Switch {
+                id: launchAtStartupSwitch
+                objectName: "launchAtStartupSwitch"
+                checked: AppController.launchAtStartup
+                onClicked: checked
+                           = AppController.setLaunchAtStartup(checked)
+            }
+        }
     }
 
     Dialog {

@@ -20,6 +20,9 @@
     <message><source>Done</source><translation>完成</translation></message>
     <message><source>Open log folder</source><translation>打开日志目录</translation></message>
     <message><source>About Agent</source><translation>关于 Agent</translation></message>
+    <message><source>Agent settings</source><translation>Agent 设置</translation></message>
+    <message><source>Launch at startup</source><translation>开机自启</translation></message>
+    <message><source>Start Agent in the system tray when you sign in to Windows.</source><translation>登录 Windows 时在系统托盘中启动 Agent。</translation></message>
     <message><source>Agent status</source><translation>Agent 状态</translation></message>
     <message><source>Online</source><translation>在线</translation></message>
     <message><source>Connecting</source><translation>连接中</translation></message>

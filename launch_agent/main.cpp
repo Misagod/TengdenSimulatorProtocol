@@ -69,6 +69,9 @@ int main(int argc, char* argv[])
     QCoreApplication::setApplicationName(
         QStringLiteral("tengden_launch_agent"));
     QCoreApplication::setApplicationVersion(QStringLiteral("0.7.0"));
+    const bool startHidden
+        = QCoreApplication::arguments().contains(
+            QStringLiteral("--background"));
     installInterfaceFont(application);
     QApplication::setQuitOnLastWindowClosed(false);
     QIcon applicationIcon;
@@ -163,7 +166,8 @@ int main(int argc, char* argv[])
             QStringLiteral("LanguageManager"), &languageManager);
         engine.setInitialProperties(
             {{QStringLiteral("productVersion"),
-              QCoreApplication::applicationVersion()}});
+              QCoreApplication::applicationVersion()},
+             {QStringLiteral("startHidden"), startHidden}});
         engine.loadFromModule(QStringLiteral("Tengden.LaunchAgent"),
                               QStringLiteral("Main"));
         if (engine.rootObjects().isEmpty())
@@ -183,6 +187,8 @@ int main(int argc, char* argv[])
             else
             {
                 controller.setMainWindow(window);
+                if (startHidden && !controller.trayAvailable())
+                    controller.showMainWindow();
                 client.start();
                 result = application.exec();
             }

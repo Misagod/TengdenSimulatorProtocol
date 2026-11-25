@@ -17,6 +17,8 @@ class ApplicationController final : public QObject
     Q_PROPERTY(bool trayAvailable READ trayAvailable CONSTANT)
     Q_PROPERTY(bool quitting READ quitting NOTIFY quittingChanged)
     Q_PROPERTY(QString logDirectory READ logDirectory CONSTANT)
+    Q_PROPERTY(bool launchAtStartup READ launchAtStartup NOTIFY
+                   launchAtStartupChanged)
 
 public:
     ApplicationController(AgentUiModel* model,
@@ -28,17 +30,20 @@ public:
     bool trayAvailable() const;
     bool quitting() const;
     QString logDirectory() const;
+    bool launchAtStartup() const;
 
     Q_INVOKABLE void handleWindowClose();
     Q_INVOKABLE void showMainWindow();
     Q_INVOKABLE void requestExit();
     Q_INVOKABLE void confirmExit();
     Q_INVOKABLE void openLogDirectory();
+    Q_INVOKABLE bool setLaunchAtStartup(bool enabled);
     void retranslateUi();
 
 signals:
     void exitConfirmationRequested();
     void quittingChanged();
+    void launchAtStartupChanged();
 
 private:
     void updateTrayToolTip();
@@ -53,6 +58,7 @@ private:
     QAction* m_exitAction = nullptr;
     bool m_quitting = false;
     bool m_closeNoticeShown = false;
+    bool m_launchAtStartup = false;
 };
 
 }  // namespace TengdenSimulator::LaunchAgent

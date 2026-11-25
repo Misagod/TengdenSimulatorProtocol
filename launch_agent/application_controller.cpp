@@ -1,15 +1,35 @@
 #include <QAction>
 #include <QApplication>
+#include <QCoreApplication>
 #include <QDesktopServices>
+#include <QDir>
 #include <QFont>
 #include <QIcon>
 #include <QMenu>
+#include <QSettings>
 #include <QUrl>
 #include <QWindow>
 #include <launch_agent/agent_ui_model.hpp>
 #include <launch_agent/application_controller.hpp>
 
 namespace TengdenSimulator::LaunchAgent {
+namespace {
+const auto StartupRegistryPath = QStringLiteral(
+    "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+const auto StartupValueName = QStringLiteral("TengdenLaunchAgent");
+
+QSettings startupSettings()
+{
+    return QSettings(StartupRegistryPath, QSettings::NativeFormat);
+}
+
+QString startupCommand()
+{
+    return QStringLiteral("\"%1\" --background")
+        .arg(QDir::toNativeSeparators(
+            QCoreApplication::applicationFilePath()));
+}
+}  // namespace
 
 ApplicationController::ApplicationController(AgentUiModel* model,
                                              QString logDirectory,
@@ -19,6 +39,8 @@ ApplicationController::ApplicationController(AgentUiModel* model,
       m_logDirectory(std::move(logDirectory)),
       m_menu(new QMenu)
 {
+    m_launchAtStartup
+        = startupSettings().contains(StartupValueName);
     QFont menuFont = m_menu->font();
     if (menuFont.pointSizeF() > 2.0)
         menuFont.setPointSizeF(menuFont.pointSizeF() - 2.0);
@@ -100,6 +122,11 @@ QString ApplicationController::logDirectory() const
     return m_logDirectory;
 }
 
+bool ApplicationController::launchAtStartup() const
+{
+    return m_launchAtStartup;
+}
+
 void ApplicationController::handleWindowClose()
 {
     if (m_quitting)
@@ -149,6 +176,24 @@ void ApplicationController::confirmExit()
 void ApplicationController::openLogDirectory()
 {
     QDesktopServices::openUrl(QUrl::fromLocalFile(m_logDirectory));
+}
+
+bool ApplicationController::setLaunchAtStartup(bool enabled)
+{
+    auto settings = startupSettings();
+    if (enabled)
+        settings.setValue(StartupValueName, startupCommand());
+    else
+        settings.remove(StartupValueName);
+    settings.sync();
+
+    const bool actual = settings.contains(StartupValueName);
+    if (actual != m_launchAtStartup)
+    {
+        m_launchAtStartup = actual;
+        emit launchAtStartupChanged();
+    }
+    return actual;
 }
 
 void ApplicationController::retranslateUi()
