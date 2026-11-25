@@ -124,7 +124,7 @@ Window {
     Settings {
         id: appearanceSettings
         category: "Appearance"
-        property string seedColor: "#6750a4"
+        property string seedColor: "#0061a4"
     }
 
     Component.onCompleted: {
