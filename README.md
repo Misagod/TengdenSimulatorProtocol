@@ -151,11 +151,12 @@ Daily logs are written to the user's local application-data directory under
 `launch-agent-YYYY-MM-DD.log`, and files that are 14 days old are removed at
 startup. The Agent does not require or attach to a console.
 
-Use Task Scheduler or the user's startup folder for automatic startup. Do not
-run it as a Windows service. Permit outbound TCP access to the configured
-server. After a disconnect or connection failure, the Agent retries every one
-second. It performs a versioned handshake and sends heartbeats every three
-seconds after the server accepts the session.
+Use the **Launch at startup** option in the Agent settings to register it for
+the current Windows user. The Agent writes only that user's startup registry
+entry; it does not run as a Windows service. Permit outbound TCP access to the
+configured server. After a disconnect or connection failure, the Agent retries
+every one second. It performs a versioned handshake and sends heartbeats every
+three seconds after the server accepts the session.
 
 The Agent accepts Windows `.exe` paths only. It can run multiple independent
 launch batches concurrently, including separate instances of the same software.
@@ -188,7 +189,43 @@ cmake --preset windows-msvc-debug `
   -DCMAKE_PREFIX_PATH=D:/path/to/Qt/6.9.3/msvc2022_64
 cmake --build --preset windows-msvc-debug
 ctest --preset windows-msvc-debug
-cmake --install build/windows-msvc-release --prefix "$PWD/package"
+```
+
+## Release packages
+
+Configure, build and package both Windows deliverables in one command:
+
+```powershell
+cmake --workflow --preset windows-msvc-pack
+```
+
+The command writes these versioned artifacts and their `.sha256` checksum
+files to `build/windows-msvc-release/packages/`:
+
+- `TengdenSimulatorProtocol-<version>-Windows-<arch>.zip` contains only
+  `bin/plugins/datarelay/tengden_simulator_protocol.dll`. Extract it over the
+  Data Relay Studio installation root. Data Relay Studio supplies the SDK and
+  Qt runtime used by the plugin.
+- `TengdenLaunchAgent-<version>-Windows-<arch>-Setup.exe` is an all-users NSIS
+  installer. It requires administrator approval, installs under Program Files
+  and creates a Start menu shortcut. The installed Agent itself runs without
+  administrator privileges.
+
+On the first Agent installation, the installer copies
+`config/launch-agent.example.json` to `config/launch-agent.json`. Edit the live
+file for the target host. Later installs and upgrades do not overwrite it, and
+uninstalling the Agent leaves it in place. The uninstaller removes the startup
+entry for the Windows user running the uninstall; startup entries belonging to
+other user profiles are intentionally not modified.
+
+Only `Release`, `RelWithDebInfo` and `MinSizeRel` builds may be packaged. A
+Debug packaging attempt fails with an explanatory error. For an already built
+Release tree, the equivalent commands are:
+
+```powershell
+cmake --build build/windows-msvc-release --target pack --config Release
+# Or package without rebuilding:
+cpack --preset windows-msvc-release
 ```
 
 The plugin and Agent version is `0.7.0`. Agent TCP protocol version 2 keeps

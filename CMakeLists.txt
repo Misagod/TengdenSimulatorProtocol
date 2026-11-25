@@ -164,12 +164,22 @@ if(MSVC)
     target_link_options(tengden_simulator_protocol PRIVATE
         $<$<CONFIG:Debug>:/DEBUG:FULL>)
 endif()
+set(_tengden_previous_default_install_component
+    "${CMAKE_INSTALL_DEFAULT_COMPONENT_NAME}")
+set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME Plugin)
 datarelay_configure_plugin(tengden_simulator_protocol)
+if(_tengden_previous_default_install_component)
+    set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME
+        "${_tengden_previous_default_install_component}")
+else()
+    unset(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME)
+endif()
+unset(_tengden_previous_default_install_component)
 
 if(WIN32)
     enable_language(RC)
     find_package(Qt6 6.9 REQUIRED COMPONENTS
-        LinguistTools Quick QuickControls2 Widgets)
+        LinguistTools Quick Widgets)
     find_package(md3 CONFIG REQUIRED)
     add_library(tengden_launch_agent_core STATIC
         launch_agent/agent_config.hpp
@@ -204,37 +214,36 @@ if(WIN32)
         URI Tengden.LaunchAgent
         VERSION 1.0
         QML_FILES
-            launch_agent/qml/LayoutMetrics.qml
-            launch_agent/qml/Motion.qml
-            launch_agent/qml/Main.qml
-            launch_agent/qml/components/ResponsiveLayoutTransition.qml)
+        launch_agent/qml/LayoutMetrics.qml
+        launch_agent/qml/Motion.qml
+        launch_agent/qml/Main.qml
+        launch_agent/qml/components/ResponsiveLayoutTransition.qml)
     qt_add_resources(tengden_launch_agent launch_agent_assets
         PREFIX "/launch_agent"
         BASE "launch_agent/assets"
         FILES
-            launch_agent/assets/agent-48.png
-            launch_agent/assets/agent-96.png)
+        launch_agent/assets/agent-48.png
+        launch_agent/assets/agent-96.png)
     qt_add_resources(tengden_launch_agent launch_agent_fonts
         PREFIX "/fonts"
         BASE "launch_agent/assets/fonts"
         FILES
-            launch_agent/assets/fonts/Roboto-Variable.ttf
-            launch_agent/assets/fonts/Roboto_OFL.txt
-            launch_agent/assets/fonts/HarmonyOS_Sans_SC_Regular.ttf
-            launch_agent/assets/fonts/HarmonyOS_Sans_SC_Medium.ttf
-            launch_agent/assets/fonts/HarmonyOS_Sans_SC_Bold.ttf
-            launch_agent/assets/fonts/HarmonyOS_Sans_LICENSE.txt)
+        launch_agent/assets/fonts/Roboto-Variable.ttf
+        launch_agent/assets/fonts/Roboto_OFL.txt
+        launch_agent/assets/fonts/HarmonyOS_Sans_SC_Regular.ttf
+        launch_agent/assets/fonts/HarmonyOS_Sans_SC_Medium.ttf
+        launch_agent/assets/fonts/HarmonyOS_Sans_SC_Bold.ttf
+        launch_agent/assets/fonts/HarmonyOS_Sans_LICENSE.txt)
     qt_add_translations(tengden_launch_agent
         TS_FILES translations/launch_agent_zh_CN.ts
         RESOURCE_PREFIX "/i18n"
         SOURCES
-            launch_agent/main.cpp
-            launch_agent/application_controller.cpp
-            launch_agent/qml/Main.qml)
+        launch_agent/main.cpp
+        launch_agent/application_controller.cpp
+        launch_agent/qml/Main.qml)
     target_link_libraries(tengden_launch_agent PRIVATE
         tengden_launch_agent_core
         Qt6::Quick
-        Qt6::QuickControls2
         Qt6::Widgets)
     md3_link_core(tengden_launch_agent)
     qt_import_qml_plugins(tengden_launch_agent)
@@ -280,9 +289,6 @@ if(DATARELAY_SDK_IS_IMPORTED)
             "${DATARELAY_SDK_BUILD_RUNTIME_DIR}/$<TARGET_SONAME_FILE_NAME:DataRelay::Sdk>"
             VERBATIM)
     endif()
-    install(IMPORTED_RUNTIME_ARTIFACTS DataRelay::Sdk
-        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
 endif()
 
 datarelay_add_plugin_contract_test(
@@ -371,23 +377,29 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     endif()
 endif()
 
-install(TARGETS tengden_simulator_protocol
-    RUNTIME DESTINATION ${DATARELAY_PLUGIN_INSTALL_DIR}
-    LIBRARY DESTINATION ${DATARELAY_PLUGIN_INSTALL_DIR})
 if(WIN32)
     install(TARGETS tengden_launch_agent
-        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        COMPONENT Agent)
     install(FILES
         launch_agent/assets/fonts/HarmonyOS_Sans_LICENSE.txt
         launch_agent/assets/fonts/Roboto_OFL.txt
         DESTINATION
-            ${CMAKE_INSTALL_DATADIR}/licenses/TengdenLaunchAgent)
+        ${CMAKE_INSTALL_DATADIR}/licenses/TengdenLaunchAgent
+        COMPONENT Agent)
     qt_generate_deploy_qml_app_script(
         TARGET tengden_launch_agent
         OUTPUT_SCRIPT tengden_launch_agent_deploy_script
+        DEPLOY_TOOL_OPTIONS
+        --qmldir "${CMAKE_SOURCE_DIR}/launch_agent/qml"
         NO_UNSUPPORTED_PLATFORM_ERROR)
-    install(SCRIPT ${tengden_launch_agent_deploy_script})
+    install(SCRIPT ${tengden_launch_agent_deploy_script}
+        COMPONENT Agent)
     install(FILES launch_agent/launch-agent.example.json
         DESTINATION config
-        RENAME launch-agent.json)
+        COMPONENT Agent)
+endif()
+
+if(WIN32 AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    include(cmake/Packaging.cmake)
 endif()

@@ -1,5 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Dialogs
+import QtQuick.Effects
 import QtCore
 import md3.Core
 
@@ -99,18 +101,18 @@ Window {
 
     function updateTopBarTooltip(target, text, active) {
         if (active) {
-            topBarTooltipCloseDelay.stop()
-            topBarTooltipTarget = target
-            topBarTooltipText = text
+            topBarTooltipCloseDelay.stop();
+            topBarTooltipTarget = target;
+            topBarTooltipText = text;
             if (topBarTooltip.visible) {
-                topBarTooltipDelay.stop()
-                topBarTooltip.open()
+                topBarTooltipDelay.stop();
+                topBarTooltip.open();
             } else {
-                topBarTooltipDelay.restart()
+                topBarTooltipDelay.restart();
             }
         } else if (topBarTooltipTarget === target) {
-            topBarTooltipDelay.stop()
-            topBarTooltipCloseDelay.restart()
+            topBarTooltipDelay.stop();
+            topBarTooltipCloseDelay.restart();
         }
     }
 
@@ -184,14 +186,8 @@ Window {
                 icon: "language"
                 type: "standard"
                 Accessible.name: qsTr("Choose language")
-                onHoveredChanged: root.updateTopBarTooltip(
-                                      languageButton,
-                                      languageButton.Accessible.name,
-                                      hovered || focused)
-                onFocusedChanged: root.updateTopBarTooltip(
-                                      languageButton,
-                                      languageButton.Accessible.name,
-                                      hovered || focused)
+                onHoveredChanged: root.updateTopBarTooltip(languageButton, languageButton.Accessible.name, hovered || focused)
+                onFocusedChanged: root.updateTopBarTooltip(languageButton, languageButton.Accessible.name, hovered || focused)
                 onClicked: languageDialog.open()
             }
 
@@ -201,14 +197,8 @@ Window {
                 icon: "palette"
                 type: "standard"
                 Accessible.name: qsTr("Choose theme color")
-                onHoveredChanged: root.updateTopBarTooltip(
-                                      themeColorButton,
-                                      themeColorButton.Accessible.name,
-                                      hovered || focused)
-                onFocusedChanged: root.updateTopBarTooltip(
-                                      themeColorButton,
-                                      themeColorButton.Accessible.name,
-                                      hovered || focused)
+                onHoveredChanged: root.updateTopBarTooltip(themeColorButton, themeColorButton.Accessible.name, hovered || focused)
+                onFocusedChanged: root.updateTopBarTooltip(themeColorButton, themeColorButton.Accessible.name, hovered || focused)
                 onClicked: themeColorDialog.open()
             }
 
@@ -217,19 +207,10 @@ Window {
                 objectName: "themeModeButton"
                 icon: StyleManager.isDarkTheme ? "light_mode" : "dark_mode"
                 type: "standard"
-                Accessible.name: StyleManager.isDarkTheme
-                                 ? qsTr("Use light theme")
-                                 : qsTr("Use dark theme")
-                onHoveredChanged: root.updateTopBarTooltip(
-                                      themeModeButton,
-                                      themeModeButton.Accessible.name,
-                                      hovered || focused)
-                onFocusedChanged: root.updateTopBarTooltip(
-                                      themeModeButton,
-                                      themeModeButton.Accessible.name,
-                                      hovered || focused)
-                onClicked: StyleManager.isDarkTheme
-                           = !StyleManager.isDarkTheme
+                Accessible.name: StyleManager.isDarkTheme ? qsTr("Use light theme") : qsTr("Use dark theme")
+                onHoveredChanged: root.updateTopBarTooltip(themeModeButton, themeModeButton.Accessible.name, hovered || focused)
+                onFocusedChanged: root.updateTopBarTooltip(themeModeButton, themeModeButton.Accessible.name, hovered || focused)
+                onClicked: StyleManager.isDarkTheme = !StyleManager.isDarkTheme
             }
 
             IconButton {
@@ -238,14 +219,8 @@ Window {
                 icon: "folder_open"
                 type: "standard"
                 Accessible.name: qsTr("Open log folder")
-                onHoveredChanged: root.updateTopBarTooltip(
-                                      logButton,
-                                      logButton.Accessible.name,
-                                      hovered || focused)
-                onFocusedChanged: root.updateTopBarTooltip(
-                                      logButton,
-                                      logButton.Accessible.name,
-                                      hovered || focused)
+                onHoveredChanged: root.updateTopBarTooltip(logButton, logButton.Accessible.name, hovered || focused)
+                onFocusedChanged: root.updateTopBarTooltip(logButton, logButton.Accessible.name, hovered || focused)
                 onClicked: AppController.openLogDirectory()
             }
 
@@ -255,14 +230,8 @@ Window {
                 icon: "settings"
                 type: "standard"
                 Accessible.name: qsTr("Agent settings")
-                onHoveredChanged: root.updateTopBarTooltip(
-                                      settingsButton,
-                                      settingsButton.Accessible.name,
-                                      hovered || focused)
-                onFocusedChanged: root.updateTopBarTooltip(
-                                      settingsButton,
-                                      settingsButton.Accessible.name,
-                                      hovered || focused)
+                onHoveredChanged: root.updateTopBarTooltip(settingsButton, settingsButton.Accessible.name, hovered || focused)
+                onFocusedChanged: root.updateTopBarTooltip(settingsButton, settingsButton.Accessible.name, hovered || focused)
                 onClicked: settingsDialog.open()
             }
 
@@ -272,14 +241,8 @@ Window {
                 icon: "info"
                 type: "standard"
                 Accessible.name: qsTr("About Agent")
-                onHoveredChanged: root.updateTopBarTooltip(
-                                      aboutButton,
-                                      aboutButton.Accessible.name,
-                                      hovered || focused)
-                onFocusedChanged: root.updateTopBarTooltip(
-                                      aboutButton,
-                                      aboutButton.Accessible.name,
-                                      hovered || focused)
+                onHoveredChanged: root.updateTopBarTooltip(aboutButton, aboutButton.Accessible.name, hovered || focused)
+                onFocusedChanged: root.updateTopBarTooltip(aboutButton, aboutButton.Accessible.name, hovered || focused)
                 onClicked: aboutDialog.open()
             }
         }
@@ -290,7 +253,7 @@ Window {
             repeat: false
             onTriggered: {
                 if (root.topBarTooltipTarget)
-                    topBarTooltip.open()
+                    topBarTooltip.open();
             }
         }
 
@@ -307,19 +270,11 @@ Window {
             timeout: 0
             x: {
                 if (!root.topBarTooltipTarget)
-                    return 0
-                const center = root.topBarTooltipTarget.mapToItem(
-                                 appBar,
-                                 root.topBarTooltipTarget.width / 2,
-                                 0).x
-                return Math.max(8,
-                                Math.min(appBar.width - width - 8,
-                                         center - width / 2))
+                    return 0;
+                const center = root.topBarTooltipTarget.mapToItem(appBar, root.topBarTooltipTarget.width / 2, 0).x;
+                return Math.max(8, Math.min(appBar.width - width - 8, center - width / 2));
             }
-            y: root.topBarTooltipTarget
-               ? root.topBarTooltipTarget.mapToItem(
-                     appBar, 0, root.topBarTooltipTarget.height + 4).y
-               : 0
+            y: root.topBarTooltipTarget ? root.topBarTooltipTarget.mapToItem(appBar, 0, root.topBarTooltipTarget.height + 4).y : 0
         }
     }
 
@@ -749,8 +704,7 @@ Window {
                 id: launchAtStartupSwitch
                 objectName: "launchAtStartupSwitch"
                 checked: AppController.launchAtStartup
-                onClicked: checked
-                           = AppController.setLaunchAtStartup(checked)
+                onClicked: checked = AppController.setLaunchAtStartup(checked)
             }
         }
     }

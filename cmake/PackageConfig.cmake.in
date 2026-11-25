@@ -1,0 +1,25 @@
+# Evaluated separately for each CPack generator.
+set(_tengden_package_config "${CPACK_BUILD_CONFIG}")
+if(NOT _tengden_package_config)
+    set(_tengden_package_config "@CMAKE_BUILD_TYPE@")
+endif()
+if(NOT _tengden_package_config MATCHES
+       "^(Release|RelWithDebInfo|MinSizeRel)$"
+   OR "@CMAKE_BUILD_TYPE@" STREQUAL "Debug")
+    message(FATAL_ERROR
+        "Tengden packages require a release build. Configure with the "
+        "windows-msvc-release preset and package with -C Release.")
+endif()
+
+if(CPACK_GENERATOR STREQUAL "ZIP")
+    set(CPACK_PACKAGE_NAME "TengdenSimulatorProtocol")
+    set(CPACK_PACKAGE_FILE_NAME "@TENGDEN_PLUGIN_PACKAGE_FILE_NAME@")
+    set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)
+    set(CPACK_INSTALL_CMAKE_PROJECTS
+        "@CMAKE_BINARY_DIR@;@PROJECT_NAME@;Plugin;/")
+elseif(CPACK_GENERATOR STREQUAL "NSIS")
+    set(CPACK_PACKAGE_NAME "TengdenLaunchAgent")
+    set(CPACK_PACKAGE_FILE_NAME "@TENGDEN_AGENT_PACKAGE_FILE_NAME@")
+    set(CPACK_INSTALL_CMAKE_PROJECTS
+        "@CMAKE_BINARY_DIR@;@PROJECT_NAME@;Agent;/")
+endif()

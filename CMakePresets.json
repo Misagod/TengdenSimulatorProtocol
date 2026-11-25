@@ -58,5 +58,34 @@
       "configurePreset": "windows-msvc-release",
       "output": { "outputOnFailure": true }
     }
+  ],
+  "packagePresets": [
+    {
+      "name": "windows-msvc-release",
+      "configurePreset": "windows-msvc-release",
+      "configurations": [
+        "Release"
+      ]
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "windows-msvc-pack",
+      "displayName": "Build and package Windows MSVC Release",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "windows-msvc-release"
+        },
+        {
+          "type": "build",
+          "name": "windows-msvc-release"
+        },
+        {
+          "type": "package",
+          "name": "windows-msvc-release"
+        }
+      ]
+    }
   ]
 }
