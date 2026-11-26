@@ -291,17 +291,6 @@ NativeChromeWindow {
             }
 
             IconButton {
-                id: themeColorButton
-                objectName: "themeColorButton"
-                icon: "palette"
-                type: "standard"
-                Accessible.name: qsTr("Choose theme color")
-                onHoveredChanged: root.updateTopBarTooltip(themeColorButton, themeColorButton.Accessible.name, hovered || focused)
-                onFocusedChanged: root.updateTopBarTooltip(themeColorButton, themeColorButton.Accessible.name, hovered || focused)
-                onClicked: themeColorDialog.open()
-            }
-
-            IconButton {
                 id: themeModeButton
                 objectName: "themeModeButton"
                 icon: StyleManager.isDarkTheme ? "light_mode" : "dark_mode"

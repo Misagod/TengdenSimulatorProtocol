@@ -208,6 +208,16 @@ bool NativeChromeWindow::nativeEvent(const QByteArray& eventType,
         case WM_NCCALCSIZE:
             if (nativeMessage->wParam == TRUE)
             {
+                auto* parameters = reinterpret_cast<NCCALCSIZE_PARAMS*>(
+                    nativeMessage->lParam);
+                if (IsZoomed(handle))
+                {
+                    MONITORINFO monitorInfo{sizeof(MONITORINFO)};
+                    const auto monitor
+                        = MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST);
+                    if (GetMonitorInfoW(monitor, &monitorInfo))
+                        parameters->rgrc[0] = monitorInfo.rcWork;
+                }
                 *result = 0;
                 return true;
             }
@@ -265,13 +275,35 @@ bool NativeChromeWindow::nativeEvent(const QByteArray& eventType,
             setHoveredCaptionButton(NoCaptionButton);
             setPressedCaptionButton(NoCaptionButton);
             break;
-        case WM_NCLBUTTONDOWN:
-            setPressedCaptionButton(
-                captionButtonForNativeHit(nativeMessage->wParam));
+        case WM_NCLBUTTONDOWN: {
+            const auto button
+                = captionButtonForNativeHit(nativeMessage->wParam);
+            setPressedCaptionButton(button);
+            if (button != NoCaptionButton)
+            {
+                *result = 0;
+                return true;
+            }
             break;
-        case WM_NCLBUTTONUP:
+        }
+        case WM_NCLBUTTONUP: {
+            const auto button
+                = captionButtonForNativeHit(nativeMessage->wParam);
+            const auto pressedButton = m_pressedCaptionButton;
             setPressedCaptionButton(NoCaptionButton);
-            break;
+            if (button != pressedButton || button == NoCaptionButton)
+                break;
+
+            if (button == MinimizeButton)
+                ShowWindow(handle, SW_MINIMIZE);
+            else if (button == MaximizeButton)
+                ShowWindow(handle, IsZoomed(handle) ? SW_RESTORE : SW_MAXIMIZE);
+            else if (button == CloseButton)
+                PostMessageW(handle, WM_CLOSE, 0, 0);
+
+            *result = 0;
+            return true;
+        }
         case WM_SIZE:
             emit maximizedChanged();
             break;
