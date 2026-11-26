@@ -228,7 +228,7 @@ cmake --build build/windows-msvc-release --target pack --config Release
 cpack --preset windows-msvc-release
 ```
 
-The plugin and Agent version is `0.7.0`. Agent TCP protocol version 2 keeps
+The plugin and Agent version is `0.7.1`. Agent TCP protocol version 2 keeps
 training, aircraft and seat identity inside Protocol; Agent messages identify
 software batches by `launchCommandId`. An accepted training `state=5`
 request cancels every launch command recorded for the active training and only

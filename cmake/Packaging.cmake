@@ -43,6 +43,7 @@ set(CPACK_NSIS_MODIFY_PATH OFF)
 set(CPACK_NSIS_EXTRA_INSTALL_COMMANDS [[
   IfFileExists \"$INSTDIR\\config\\launch-agent.json\" +2 0
   CopyFiles /SILENT \"$INSTDIR\\config\\launch-agent.example.json\" \"$INSTDIR\\config\\launch-agent.json\"
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 ]])
 set(CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS [[
   DeleteRegValue HKCU \"Software\\Microsoft\\Windows\\CurrentVersion\\Run\" \"TengdenLaunchAgent\"

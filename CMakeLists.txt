@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    project(DataRelayTengdenSimulatorProtocol VERSION 0.7.0 LANGUAGES CXX)
+    project(DataRelayTengdenSimulatorProtocol VERSION 0.7.1 LANGUAGES CXX)
 endif()
 
 set(CMAKE_CXX_STANDARD 17)
@@ -208,6 +208,9 @@ if(WIN32)
         launch_agent/application_controller.hpp
         launch_agent/application_controller.cpp
         launch_agent/assets/launch_agent.rc)
+    set_source_files_properties(launch_agent/assets/launch_agent.rc
+        PROPERTIES OBJECT_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/launch_agent/assets/agent.ico")
     set_source_files_properties(
         launch_agent/qml/LayoutMetrics.qml
         launch_agent/qml/Motion.qml
