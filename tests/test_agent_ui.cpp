@@ -10,6 +10,7 @@
 #include <launch_agent/agent_ui_model.hpp>
 #include <launch_agent/file_logger.hpp>
 #include <launch_agent/language_manager.hpp>
+#include <launch_agent/window_chrome_hit_test.hpp>
 
 using namespace TengdenSimulator::LaunchAgent;
 
@@ -105,6 +106,57 @@ private slots:
         QCOMPARE(model.hostId(), 42);
         QCOMPARE(model.serverAddress(),
                  QStringLiteral("protocol.local:19001"));
+    }
+
+    void hitTestsNativeWindowChrome()
+    {
+        WindowChromeHitTestInput
+            input{QSize(1100, 751), QPoint(300, 16), 8, 31, 46, false};
+        QCOMPARE(hitTestWindowChrome(input), WindowChromeHit::Caption);
+
+        input.position = QPoint(2, 2);
+        QCOMPARE(hitTestWindowChrome(input), WindowChromeHit::TopLeft);
+        input.position = QPoint(500, 2);
+        QCOMPARE(hitTestWindowChrome(input), WindowChromeHit::Top);
+        input.position = QPoint(1097, 2);
+        QCOMPARE(hitTestWindowChrome(input), WindowChromeHit::TopRight);
+        input.position = QPoint(2, 400);
+        QCOMPARE(hitTestWindowChrome(input), WindowChromeHit::Left);
+        input.position = QPoint(1097, 400);
+        QCOMPARE(hitTestWindowChrome(input), WindowChromeHit::Right);
+        input.position = QPoint(500, 748);
+        QCOMPARE(hitTestWindowChrome(input), WindowChromeHit::Bottom);
+        input.position = QPoint(2, 748);
+        QCOMPARE(hitTestWindowChrome(input), WindowChromeHit::BottomLeft);
+        input.position = QPoint(1097, 748);
+        QCOMPARE(hitTestWindowChrome(input), WindowChromeHit::BottomRight);
+
+        input.position = QPoint(15, 16);
+        QCOMPARE(hitTestWindowChrome(input), WindowChromeHit::SystemMenu);
+        input.position = QPoint(1070, 16);
+        QCOMPARE(hitTestWindowChrome(input), WindowChromeHit::CloseButton);
+        input.position = QPoint(1020, 16);
+        QCOMPARE(hitTestWindowChrome(input), WindowChromeHit::MaximizeButton);
+        input.position = QPoint(975, 16);
+        QCOMPARE(hitTestWindowChrome(input), WindowChromeHit::MinimizeButton);
+        input.position = QPoint(500, 60);
+        QCOMPARE(hitTestWindowChrome(input), WindowChromeHit::Client);
+
+        input.maximized = true;
+        input.position = QPoint(2, 2);
+        QCOMPARE(hitTestWindowChrome(input), WindowChromeHit::SystemMenu);
+    }
+
+    void hitTestsScaledNativeWindowChrome()
+    {
+        const WindowChromeHitTestInput input{QSize(1650, 1127),
+                                             QPoint(1530, 24),
+                                             12,
+                                             47,
+                                             69,
+                                             false};
+        QCOMPARE(hitTestWindowChrome(input),
+                 WindowChromeHit::MaximizeButton);
     }
 
     void writesAndExpiresDailyLogs()
