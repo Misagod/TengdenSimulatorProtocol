@@ -196,6 +196,8 @@ if(WIN32)
         launch_agent/language_manager.cpp
         launch_agent/launch_executor.hpp
         launch_agent/launch_executor.cpp
+        launch_agent/window_chrome_hit_test.hpp
+        launch_agent/window_chrome_hit_test.cpp
         launch_agent/windows_process_manager.hpp
         launch_agent/windows_process_manager.cpp)
     target_include_directories(tengden_launch_agent_core PUBLIC
@@ -208,6 +210,8 @@ if(WIN32)
         launch_agent/application_controller.hpp
         launch_agent/application_controller.cpp
         launch_agent/assets/launch_agent.rc)
+    target_include_directories(tengden_launch_agent PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/launch_agent")
     set_source_files_properties(
         launch_agent/qml/LayoutMetrics.qml
         launch_agent/qml/Motion.qml
@@ -219,7 +223,10 @@ if(WIN32)
         launch_agent/qml/LayoutMetrics.qml
         launch_agent/qml/Motion.qml
         launch_agent/qml/Main.qml
-        launch_agent/qml/components/ResponsiveLayoutTransition.qml)
+        launch_agent/qml/components/ResponsiveLayoutTransition.qml
+        SOURCES
+        launch_agent/native_chrome_window.hpp
+        launch_agent/native_chrome_window.cpp)
     qt_add_resources(tengden_launch_agent launch_agent_assets
         PREFIX "/launch_agent"
         BASE "launch_agent/assets"
@@ -245,7 +252,8 @@ if(WIN32)
     target_link_libraries(tengden_launch_agent PRIVATE
         tengden_launch_agent_core
         Qt6::Quick
-        Qt6::Widgets)
+        Qt6::Widgets
+        Dwmapi)
     md3_link_core(tengden_launch_agent)
     qt_import_qml_plugins(tengden_launch_agent)
     tengden_enable_warnings(tengden_launch_agent)

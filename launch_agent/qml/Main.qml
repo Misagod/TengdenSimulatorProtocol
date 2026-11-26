@@ -5,7 +5,7 @@ import QtQuick.Effects
 import QtCore
 import md3.Core
 
-Window {
+NativeChromeWindow {
     id: root
     objectName: "mainWindow"
     required property string productVersion
@@ -49,11 +49,50 @@ Window {
 
     visible: !startHidden
     width: 1100
-    height: 720
+    height: 720 + titleBarHeight
     minimumWidth: LayoutMetrics.windowMinimumWidth
-    minimumHeight: LayoutMetrics.windowMinimumHeight
+    minimumHeight: LayoutMetrics.windowMinimumHeight + titleBarHeight
     title: qsTr("Tengden Launch Agent")
     color: Theme.color.surface
+    frameColor: Theme.color.surface
+    darkMode: StyleManager.isDarkTheme
+
+    component WindowCaptionButton: Item {
+        required property int button
+        required property string glyph
+        required property string accessibleName
+
+        width: root.captionButtonWidth
+        height: root.titleBarHeight
+        Accessible.name: accessibleName
+        Accessible.role: Accessible.Button
+
+        readonly property bool hovered: root.hoveredCaptionButton === button
+        readonly property bool pressed: root.pressedCaptionButton === button
+        readonly property bool closeButton: button === NativeChromeWindow.CloseButton
+
+        Rectangle {
+            anchors.fill: parent
+            color: {
+                if (parent.closeButton && parent.hovered)
+                    return parent.pressed ? "#a71910" : "#c42b1c";
+                if (parent.pressed)
+                    return root.darkMode ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.12);
+                if (parent.hovered)
+                    return root.darkMode ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.08);
+                return "transparent";
+            }
+        }
+
+        Text {
+            anchors.centerIn: parent
+            text: parent.glyph
+            color: parent.closeButton && parent.hovered ? "white" : Theme.color.onSurfaceColor
+            font.family: root.captionIconFont
+            font.pixelSize: 10
+            renderType: Text.NativeRendering
+        }
+    }
 
     function connectionLabel(state) {
         switch (state) {
@@ -156,10 +195,70 @@ Window {
         }
     }
 
+    Rectangle {
+        id: nativeTitleBar
+        z: 110
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: root.titleBarHeight
+        color: Theme.color.surface
+
+        Image {
+            anchors.left: parent.left
+            anchors.leftMargin: Math.max(8, (nativeTitleBar.height - width) / 2)
+            anchors.verticalCenter: parent.verticalCenter
+            width: 16
+            height: 16
+            source: "qrc:/launch_agent/agent.ico"
+            fillMode: Image.PreserveAspectFit
+            mipmap: true
+        }
+
+        Text {
+            anchors.left: parent.left
+            anchors.leftMargin: nativeTitleBar.height
+            anchors.right: captionButtons.left
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.title
+            elide: Text.ElideRight
+            color: Theme.color.onSurfaceColor
+            font.family: Theme.typography.labelSmall.family
+            font.pixelSize: 12
+        }
+
+        Row {
+            id: captionButtons
+            anchors.top: parent.top
+            anchors.right: parent.right
+            height: parent.height
+            spacing: 0
+
+            WindowCaptionButton {
+                button: NativeChromeWindow.MinimizeButton
+                glyph: "\uE921"
+                accessibleName: qsTr("Minimize")
+            }
+
+            WindowCaptionButton {
+                button: NativeChromeWindow.MaximizeButton
+                glyph: root.maximized ? "\uE923" : "\uE922"
+                accessibleName: root.maximized ? qsTr("Restore") : qsTr("Maximize")
+            }
+
+            WindowCaptionButton {
+                button: NativeChromeWindow.CloseButton
+                glyph: "\uE8BB"
+                accessibleName: qsTr("Close")
+            }
+        }
+    }
+
     Item {
         id: appBar
         z: 100
-        anchors.top: parent.top
+        anchors.top: nativeTitleBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         height: 56
