@@ -29,9 +29,9 @@ set(CPACK_NSIS_PACKAGE_NAME "Tengden Launch Agent")
 set(CPACK_NSIS_UNINSTALL_NAME "Uninstall Tengden Launch Agent")
 set(CPACK_NSIS_INSTALL_ROOT "$PROGRAMFILES64")
 set(CPACK_NSIS_MUI_ICON
-    "${CMAKE_SOURCE_DIR}/launch_agent/assets/agent.ico")
+    "${CMAKE_SOURCE_DIR}/launch_agent/assets/installer.ico")
 set(CPACK_NSIS_MUI_UNIICON
-    "${CMAKE_SOURCE_DIR}/launch_agent/assets/agent.ico")
+    "${CMAKE_SOURCE_DIR}/launch_agent/assets/installer.ico")
 set(CPACK_NSIS_INSTALLED_ICON_NAME
     "bin\\\\tengden_launch_agent.exe")
 set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)

@@ -25,7 +25,7 @@ public:
     }
 
     EncodeOutcome encode(const ControlRequest& request,
-                         const TrainingAircraft& target) const override;
+                         const AircraftEncodeContext& context) const override;
 
     ~Ckt0MessageEncoder() override = default;
 };

@@ -75,10 +75,7 @@ int main(int argc, char* argv[])
     installInterfaceFont(application);
     QApplication::setQuitOnLastWindowClosed(false);
     QIcon applicationIcon;
-    applicationIcon.addFile(
-        QStringLiteral(":/launch_agent/agent-48.png"));
-    applicationIcon.addFile(
-        QStringLiteral(":/launch_agent/agent-96.png"));
+    applicationIcon.addFile(QStringLiteral(":/launch_agent/agent.ico"));
     QApplication::setWindowIcon(applicationIcon);
 
     if (!TengdenSimulator::LaunchAgent::FileLogger::initialize())

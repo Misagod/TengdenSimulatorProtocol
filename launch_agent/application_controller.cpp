@@ -49,8 +49,7 @@ ApplicationController::ApplicationController(AgentUiModel* model,
     m_menu->setFont(menuFont);
 
     QIcon icon;
-    icon.addFile(QStringLiteral(":/launch_agent/agent-48.png"));
-    icon.addFile(QStringLiteral(":/launch_agent/agent-96.png"));
+    icon.addFile(QStringLiteral(":/launch_agent/agent.ico"));
     m_tray.setIcon(icon);
     m_openAction = m_menu->addAction(QString());
     m_logsAction = m_menu->addAction(QString());

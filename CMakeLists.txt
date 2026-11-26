@@ -125,6 +125,8 @@ add_library(tengden_simulator_protocol_core STATIC
     scenario/zip_archive_reader.hpp
     tengden_simulator_protocol.cpp
     tengden_simulator_protocol.hpp
+    training/aircraft_snapshot.cpp
+    training/aircraft_snapshot.hpp
     training/software_status_reporter.cpp
     training/software_status_reporter.hpp
     training/training_aircraft.cpp
@@ -222,8 +224,7 @@ if(WIN32)
         PREFIX "/launch_agent"
         BASE "launch_agent/assets"
         FILES
-        launch_agent/assets/agent-48.png
-        launch_agent/assets/agent-96.png)
+        launch_agent/assets/agent.ico)
     qt_add_resources(tengden_launch_agent launch_agent_fonts
         PREFIX "/fonts"
         BASE "launch_agent/assets/fonts"

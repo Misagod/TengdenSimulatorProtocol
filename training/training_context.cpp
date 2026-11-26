@@ -25,6 +25,7 @@ void TrainingContext::shutdown()
     resolver.cancel();
     launchCoordinator.reset();
     stopCoordinator.reset();
+    snapshots.clear();
 }
 
 }  // namespace TengdenSimulator

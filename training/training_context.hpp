@@ -8,6 +8,7 @@
 #include <datarelay/types.hpp>
 #include <optional>
 #include <scenario/scenario_resolver.hpp>
+#include <training/aircraft_snapshot.hpp>
 #include <training/training_aircraft.hpp>
 
 namespace TengdenSimulator {
@@ -50,6 +51,7 @@ public:
     std::optional<PendingStop> pendingStop;
     LaunchPlan launchPlan;
     QList<ActiveAgentLaunch> activeAgentLaunches;
+    AircraftSnapshotStore snapshots;
 };
 
 }  // namespace TengdenSimulator

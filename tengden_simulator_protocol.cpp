@@ -353,6 +353,8 @@ void TengdenSimulatorProtocol::finishAgentLaunch(
                                                 stateError)});
         return;
     }
+    item->snapshots.apply(
+        m_encoders.initialSnapshots(pending.active.aircraft.all()));
     item->activeAgentLaunches = std::move(result.launches);
     item->launchPlan = pending.launchPlan;
     QHash<qint64, QString> launchCommandIdsByHost;
@@ -834,8 +836,10 @@ TengdenSimulatorProtocol::processSimulatorCommand(
     channels.bind(OutputChannel::EnvironmentControl,
                   allowedEnvironmentTarget(route));
 
-    const auto encoded
-        = m_encoders.encode(request, routed.targets, channels);
+    const auto encoded = m_encoders.encode(request,
+                                           routed.targets,
+                                           channels,
+                                           item->snapshots);
     if (!encoded.error.isEmpty())
     {
         if (!canRespond)
@@ -863,6 +867,8 @@ TengdenSimulatorProtocol::processSimulatorCommand(
                     "by this route"))};
         }
     }
+
+    item->snapshots.apply(encoded.pendingSnapshotUpdates);
 
     auto outputs = encodedOutputs(message,
                                   route.requestHandle,

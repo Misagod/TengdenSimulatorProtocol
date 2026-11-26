@@ -33,7 +33,7 @@ QByteArray serialize<Ctk0::FlowControl>(const Ctk0::FlowControl& flowControl)
 }  // namespace
 
 EncodeOutcome Ckt0MessageEncoder::encode(const ControlRequest& request,
-                                         const TrainingAircraft& target) const
+                                         const AircraftEncodeContext& context) const
 {
     EncodeOutcome encodeOutcome;
     if (auto* pReq = std::get_if<TrainControlRequest>(&request))
@@ -46,8 +46,9 @@ EncodeOutcome Ckt0MessageEncoder::encode(const ControlRequest& request,
             case 2:
                 return EncodeOutcome::accepted(
                     {{serialize(generateFlowControl(pReq->state,
-                                                    target.code,
-                                                    target.scenarioAirplane)),
+                                                    context.target.code,
+                                                    context.target
+                                                        .scenarioAirplane)),
                       3000,
                       OutputChannel::Simulator}});
 

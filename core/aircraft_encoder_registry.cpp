@@ -35,10 +35,12 @@ bool AircraftEncoderRegistry::supports(quint32 typeCode,
 EncodeResult AircraftEncoderRegistry::encode(
     const ControlRequest& request,
     const QList<const TrainingAircraft*>& targets,
-    const ChannelBindings& channels) const
+    const ChannelBindings& channels,
+    const AircraftSnapshotStore& snapshots) const
 {
     EncodeResult result;
     QList<EncodedDatagram> staged;
+    QList<AircraftSnapshotUpdate> stagedSnapshotUpdates;
     for (const auto* target : targets)
     {
         if (!target)
@@ -58,15 +60,30 @@ EncodeResult AircraftEncoderRegistry::encode(
                       .arg(target->planeId);
             return result;
         }
-        const auto outcome = found->second->encode(request, *target);
+        const auto outcome = found->second->encode(
+            request,
+            AircraftEncodeContext{*target, snapshots.find(target->planeId)});
         if (!outcome.success)
         {
-            result.status = ControlStatus::UnprocessableContent;
+            result.status = outcome.status;
             result.error
                 = outcome.error.isEmpty()
                       ? QStringLiteral("Aircraft encoder rejected request")
                       : outcome.error;
             return result;
+        }
+        if (outcome.nextSnapshot)
+        {
+            if (outcome.nextSnapshot->typeCode() != target->code.typeCode)
+            {
+                result.status = ControlStatus::InternalServerError;
+                result.error = QStringLiteral(
+                    "Aircraft encoder returned a snapshot for the wrong "
+                    "typeCode");
+                return result;
+            }
+            stagedSnapshotUpdates.append(
+                {target->planeId, outcome.nextSnapshot});
         }
         for (const auto& payload : outcome.payloads)
         {
@@ -87,6 +104,26 @@ EncodeResult AircraftEncoderRegistry::encode(
         }
     }
     result.datagrams = std::move(staged);
+    result.pendingSnapshotUpdates = std::move(stagedSnapshotUpdates);
+    return result;
+}
+
+QList<AircraftSnapshotUpdate> AircraftEncoderRegistry::initialSnapshots(
+    const QList<TrainingAircraft>& aircraft) const
+{
+    QList<AircraftSnapshotUpdate> result;
+    for (const auto& target : aircraft)
+    {
+        const auto found = m_encoders.find(target.code.typeCode);
+        if (found == m_encoders.end())
+            continue;
+        auto snapshot = found->second->initialSnapshot(target);
+        if (!snapshot)
+            continue;
+        Q_ASSERT(snapshot->typeCode() == target.code.typeCode);
+        if (snapshot->typeCode() == target.code.typeCode)
+            result.append({target.planeId, std::move(snapshot)});
+    }
     return result;
 }
 

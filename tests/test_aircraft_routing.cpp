@@ -62,6 +62,25 @@ ActiveTraining activeTraining()
 class FakeEncoder final : public IAircraftMessageEncoder
 {
 public:
+    class Snapshot final : public IAircraftSnapshot
+    {
+    public:
+        Snapshot(quint32 typeCode, int revision)
+            : m_typeCode(typeCode), revision(revision)
+        {
+        }
+
+        quint32 typeCode() const noexcept override
+        {
+            return m_typeCode;
+        }
+
+        const int revision;
+
+    private:
+        quint32 m_typeCode;
+    };
+
     explicit FakeEncoder(
         quint32 typeCode,
         quint32 failingPlaneCode = 0,
@@ -81,14 +100,20 @@ public:
         return true;
     }
     EncodeOutcome encode(const ControlRequest&,
-                         const TrainingAircraft& target) const override
+                         const AircraftEncodeContext& context) const override
     {
+        const auto& target = context.target;
         if (target.code.planeCode == m_failingPlaneCode)
             return EncodeOutcome::rejected(QStringLiteral("test failure"));
+        const auto current
+            = std::dynamic_pointer_cast<const Snapshot>(
+                context.currentSnapshot);
+        const auto revision = current ? current->revision + 1 : 1;
         return EncodeOutcome::accepted(
             {{QByteArray("plane-") + QByteArray::number(target.code.planeCode),
               0,
-              m_channel}});
+              m_channel}},
+            std::make_shared<Snapshot>(m_typeCode, revision));
     }
 
 private:
@@ -187,23 +212,44 @@ private slots:
         QVERIFY(!registry.supports(0x9999, ControlRequestKind::TrainControl));
         QVERIFY(!registry.registerEncoder(std::make_unique<FakeEncoder>(0x7696),
                                           &error));
-        const auto encoded = registry.encode(request, targets, channels);
+        AircraftSnapshotStore snapshots;
+        const auto encoded
+            = registry.encode(request, targets, channels, snapshots);
         QVERIFY2(encoded.error.isEmpty(), qPrintable(encoded.error));
         QCOMPARE(encoded.datagrams.size(), 2);
+        QCOMPARE(encoded.pendingSnapshotUpdates.size(), 2);
+        QVERIFY(snapshots.isEmpty());
         QCOMPARE(encoded.datagrams.at(1).planeId, qint64(1002));
         QCOMPARE(encoded.datagrams.at(1).targetChannelId,
                  QStringLiteral("udp-1"));
+        snapshots.apply(encoded.pendingSnapshotUpdates);
+        QCOMPARE(snapshots.size(), 2);
+        QCOMPARE(std::dynamic_pointer_cast<const FakeEncoder::Snapshot>(
+                     snapshots.find(1001))
+                     ->revision,
+                 1);
+
+        const auto encodedAgain
+            = registry.encode(request, targets, channels, snapshots);
+        snapshots.apply(encodedAgain.pendingSnapshotUpdates);
+        QCOMPARE(std::dynamic_pointer_cast<const FakeEncoder::Snapshot>(
+                     snapshots.find(1001))
+                     ->revision,
+                 2);
 
         AircraftEncoderRegistry failing;
         QVERIFY(
             failing.registerEncoder(std::make_unique<FakeEncoder>(0x7696, 2),
                                     &error));
-        const auto rejected = failing.encode(request, targets, channels);
+        const auto rejected
+            = failing.encode(request, targets, channels, snapshots);
         QCOMPARE(rejected.status, ControlStatus::UnprocessableContent);
         QVERIFY(rejected.datagrams.isEmpty());
+        QVERIFY(rejected.pendingSnapshotUpdates.isEmpty());
 
         AircraftEncoderRegistry unsupported;
-        const auto missing = unsupported.encode(request, targets, channels);
+        const auto missing
+            = unsupported.encode(request, targets, channels, snapshots);
         QCOMPARE(missing.status, ControlStatus::NotImplemented);
         QVERIFY(missing.datagrams.isEmpty());
 
@@ -213,7 +259,7 @@ private slots:
                 0x7696, 0, OutputChannel::EnvironmentControl),
             &error));
         const auto environmentResult
-            = environment.encode(request, targets, channels);
+            = environment.encode(request, targets, channels, snapshots);
         QVERIFY2(environmentResult.error.isEmpty(),
                  qPrintable(environmentResult.error));
         QCOMPARE(environmentResult.datagrams.size(), 2);
@@ -222,9 +268,13 @@ private slots:
 
         const ChannelBindings noChannels;
         const auto unavailable
-            = registry.encode(request, targets, noChannels);
+            = registry.encode(request, targets, noChannels, snapshots);
         QCOMPARE(unavailable.status, ControlStatus::InternalServerError);
         QVERIFY(unavailable.datagrams.isEmpty());
+        QVERIFY(unavailable.pendingSnapshotUpdates.isEmpty());
+
+        snapshots.clear();
+        QVERIFY(snapshots.isEmpty());
     }
 
     void stateTwoSeparatesEngineAndAircraftMessages()
@@ -237,7 +287,8 @@ private slots:
         const ControlRequest request = train;
 
         Ckt0MessageEncoder aircraftEncoder;
-        const auto aircraftResult = aircraftEncoder.encode(request, aircraft);
+        const auto aircraftResult = aircraftEncoder.encode(
+            request, AircraftEncodeContext{aircraft, {}});
         QVERIFY(aircraftResult.success);
         QCOMPARE(aircraftResult.payloads.size(), 1);
         QCOMPARE(aircraftResult.payloads.constFirst().payload,
@@ -254,6 +305,7 @@ private slots:
         train.state = 3;
         QVERIFY(!engineEncoder.encode(ControlRequest{train}).has_value());
     }
+
 };
 
 QTEST_APPLESS_MAIN(AircraftRoutingTest)
