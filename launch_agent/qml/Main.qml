@@ -220,12 +220,17 @@ NativeChromeWindow {
             anchors.leftMargin: nativeTitleBar.height
             anchors.right: captionButtons.left
             anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.title
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            text: " " + root.title
             elide: Text.ElideRight
+            verticalAlignment: Text.AlignVCenter
             color: Theme.color.onSurfaceColor
             font.family: Theme.typography.labelSmall.family
             font.pixelSize: 12
+            transform: Translate {
+                y: 1
+            }
         }
 
         Row {
