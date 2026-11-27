@@ -15,37 +15,8 @@ NativeChromeWindow {
     readonly property bool compactLayout: layoutTransition.displayedCompact
     property Item topBarTooltipTarget: null
     property string topBarTooltipText: ""
-    readonly property int translationRevision: LanguageManager.revision
-    readonly property var themeColors: {
-        const revision = translationRevision;
-        return [
-            {
-                "name": qsTr("Purple"),
-                "value": "#6750a4",
-                "revision": revision
-            },
-            {
-                "name": qsTr("Blue"),
-                "value": "#0061a4",
-                "revision": revision
-            },
-            {
-                "name": qsTr("Teal"),
-                "value": "#006a6a",
-                "revision": revision
-            },
-            {
-                "name": qsTr("Green"),
-                "value": "#386a20",
-                "revision": revision
-            },
-            {
-                "name": qsTr("Red"),
-                "value": "#ba1a1a",
-                "revision": revision
-            }
-        ];
-    }
+    // Dominant saturated color sampled from assets/agent.ico.
+    readonly property string appIconThemeColor: "#7d56c1"
 
     visible: !startHidden
     width: 1100
@@ -166,26 +137,21 @@ NativeChromeWindow {
     Settings {
         id: appearanceSettings
         category: "Appearance"
-        property string seedColor: "#0061a4"
+        property bool darkTheme: Application.styleHints.colorScheme === Qt.Dark
     }
 
     Component.onCompleted: {
         requestedCompact = width < LayoutMetrics.compactBreakpoint;
         layoutTransition.settle();
-        StyleManager.seedColor = appearanceSettings.seedColor;
+        StyleManager.seedColor = root.appIconThemeColor;
+        StyleManager.isDarkTheme = appearanceSettings.darkTheme;
     }
 
     Connections {
         target: StyleManager
-        function onSeedColorChanged() {
-            appearanceSettings.seedColor = StyleManager.seedColor.toString();
+        function onIsDarkThemeChanged() {
+            appearanceSettings.darkTheme = StyleManager.isDarkTheme;
         }
-    }
-
-    Binding {
-        target: StyleManager
-        property: "isDarkTheme"
-        value: Application.styleHints.colorScheme === Qt.Dark
     }
 
     Connections {
@@ -908,59 +874,6 @@ NativeChromeWindow {
                 text: "English"
                 checked: LanguageManager.currentLanguage === "en"
                 onClicked: LanguageManager.setLanguage("en")
-            }
-        }
-    }
-
-    Dialog {
-        id: themeColorDialog
-        title: qsTr("Choose theme color")
-        text: qsTr("Choose a seed color to generate the Material Design 3 color scheme.")
-        icon: "palette"
-        acceptText: qsTr("Done")
-        showRejectButton: false
-
-        RowLayout {
-            width: parent.width
-            spacing: 8
-
-            Repeater {
-                model: root.themeColors
-
-                Item {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 56
-                    Accessible.role: Accessible.Button
-                    Accessible.name: modelData.name
-
-                    Rectangle {
-                        id: colorSwatch
-                        anchors.centerIn: parent
-                        width: 44
-                        height: 44
-                        radius: 22
-                        color: modelData.value
-                        border.width: StyleManager.seedColor.toString().toLowerCase() === modelData.value ? 3 : 1
-                        border.color: StyleManager.seedColor.toString().toLowerCase() === modelData.value ? Theme.color.onSurfaceColor : Theme.color.outline
-
-                        Text {
-                            anchors.centerIn: parent
-                            visible: StyleManager.seedColor.toString().toLowerCase() === modelData.value
-                            text: "check"
-                            font.family: Theme.iconFont.name
-                            font.pixelSize: 22
-                            color: "white"
-                        }
-
-                        Ripple {
-                            anchors.fill: parent
-                            clipRadius: parent.radius
-                            rippleColor: "white"
-                            onClicked: StyleManager.seedColor = modelData.value
-                        }
-                    }
-                }
             }
         }
     }
