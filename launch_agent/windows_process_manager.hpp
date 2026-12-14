@@ -42,8 +42,10 @@ private:
         QString path;
 #ifdef Q_OS_WIN
         HANDLE handle = nullptr;
+        HANDLE job = nullptr;
         DWORD pid = 0;
 #endif
+        bool stopping = false;
     };
     void poll();
     void report(const Process& process,
@@ -53,9 +55,6 @@ private:
     void releaseResource(const Process& process);
     void finishIfIdle(const QString& commandId);
 
-#ifdef Q_OS_WIN
-    HANDLE m_job = nullptr;
-#endif
     QTimer m_pollTimer;
     int m_maximumLaunches = 16;
     QHash<QString, QJsonArray> m_reserved;

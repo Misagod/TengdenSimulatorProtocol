@@ -75,6 +75,45 @@ private slots:
         QVERIFY(!manager.busy());
     }
 
+    void cancellationTracksAndStopsChildProcessTree()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto helper = QCoreApplication::applicationDirPath()
+                            + QStringLiteral("/tengden_process_helper.exe");
+        const auto childPidFile = directory.filePath("child-pid.txt");
+        const QJsonArray tasks{
+            QJsonObject{{"softwareId", 4003},
+                        {"path", helper},
+                        {"arguments",
+                         QStringLiteral("spawn-child \"") + childPidFile
+                             + QStringLiteral("\"")}}};
+        WindowsProcessManager manager;
+        QSignalSpy statuses(&manager, &WindowsProcessManager::statusChanged);
+        QString error;
+        QVERIFY2(manager.reserve("process-tree", tasks, &error),
+                 qPrintable(error));
+        manager.launch("process-tree");
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(childPidFile), 3000);
+
+        QFile pidFile(childPidFile);
+        QVERIFY(pidFile.open(QIODevice::ReadOnly));
+        const auto childPid = pidFile.readAll().trimmed().toULong();
+        QVERIFY(childPid != 0);
+        const auto child = OpenProcess(SYNCHRONIZE, FALSE, DWORD(childPid));
+        QVERIFY(child != nullptr);
+
+        QTest::qWait(500);
+        QVERIFY(manager.busy());
+        QVERIFY(!hasState(statuses, QStringLiteral("exited")));
+        QVERIFY2(manager.cancel("process-tree", &error), qPrintable(error));
+        QCOMPARE(WaitForSingleObject(child, 3000), DWORD(WAIT_OBJECT_0));
+        CloseHandle(child);
+        QVERIFY(hasState(statuses, QStringLiteral("stopping")));
+        QVERIFY(hasState(statuses, QStringLiteral("stopped")));
+        QVERIFY(!manager.busy());
+    }
+
     void sharesSoftwareAcrossBatchesAndEnforcesBatchLimit()
     {
         QTemporaryDir directory;

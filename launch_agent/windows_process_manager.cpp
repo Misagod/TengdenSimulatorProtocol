@@ -34,6 +34,39 @@ bool argumentsValid(const QString& arguments)
 #endif
 }
 
+#ifdef Q_OS_WIN
+HANDLE createManagedJob()
+{
+    const auto job = CreateJobObjectW(nullptr, nullptr);
+    if (!job)
+        return nullptr;
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags
+        = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (SetInformationJobObject(job,
+                                JobObjectExtendedLimitInformation,
+                                &limits,
+                                sizeof(limits)))
+        return job;
+    CloseHandle(job);
+    return nullptr;
+}
+
+bool jobHasActiveProcesses(HANDLE job, bool* active)
+{
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accounting{};
+    if (!job
+        || !QueryInformationJobObject(job,
+                                      JobObjectBasicAccountingInformation,
+                                      &accounting,
+                                      sizeof(accounting),
+                                      nullptr))
+        return false;
+    *active = accounting.ActiveProcesses != 0;
+    return true;
+}
+#endif
+
 }  // namespace
 
 WindowsProcessManager::WindowsProcessManager(int maximumLaunches,
@@ -41,23 +74,6 @@ WindowsProcessManager::WindowsProcessManager(int maximumLaunches,
     : QObject(parent),
       m_maximumLaunches(qBound(1, maximumLaunches, 256))
 {
-#ifdef Q_OS_WIN
-    m_job = CreateJobObjectW(nullptr, nullptr);
-    if (m_job)
-    {
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-        limits.BasicLimitInformation.LimitFlags
-            = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        if (!SetInformationJobObject(m_job,
-                                     JobObjectExtendedLimitInformation,
-                                     &limits,
-                                     sizeof(limits)))
-        {
-            CloseHandle(m_job);
-            m_job = nullptr;
-        }
-    }
-#endif
     m_pollTimer.setInterval(250);
     connect(&m_pollTimer, &QTimer::timeout, this, &WindowsProcessManager::poll);
 }
@@ -66,10 +82,12 @@ WindowsProcessManager::~WindowsProcessManager()
 {
 #ifdef Q_OS_WIN
     for (const auto& process : std::as_const(m_processes))
+    {
+        if (process.job)
+            CloseHandle(process.job);
         if (process.handle)
             CloseHandle(process.handle);
-    if (m_job)
-        CloseHandle(m_job);
+    }
 #endif
 }
 
@@ -81,12 +99,14 @@ bool WindowsProcessManager::validate(const QJsonArray& tasks,
         *error = QStringLiteral("Launch Agent only supports Windows");
     return false;
 #else
-    if (!m_job)
+    const auto job = createManagedJob();
+    if (!job)
     {
         if (error)
             *error = QStringLiteral("Windows Job Object is unavailable");
         return false;
     }
+    CloseHandle(job);
     QSet<qint64> ids;
     QSet<QString> paths;
     for (const auto& value : tasks)
@@ -167,20 +187,23 @@ void WindowsProcessManager::launch(const QString& commandId)
         startup.cb = sizeof(startup);
         PROCESS_INFORMATION info{};
         const auto directory = executable.absolutePath().toStdWString();
+        process.job = createManagedJob();
 
         // Suspend first so the process cannot escape before joining the Job.
-        const BOOL created = CreateProcessW(
-            reinterpret_cast<LPCWSTR>(executable.absoluteFilePath().utf16()),
-            mutableLine.data(),
-            nullptr,
-            nullptr,
-            FALSE,
-            CREATE_SUSPENDED | CREATE_NEW_CONSOLE,
-            nullptr,
-            directory.c_str(),
-            &startup,
-            &info);
-        if (!created || !AssignProcessToJobObject(m_job, info.hProcess))
+        const BOOL created
+            = process.job
+              && CreateProcessW(reinterpret_cast<LPCWSTR>(
+                                    executable.absoluteFilePath().utf16()),
+                                mutableLine.data(),
+                                nullptr,
+                                nullptr,
+                                FALSE,
+                                CREATE_SUSPENDED | CREATE_NEW_CONSOLE,
+                                nullptr,
+                                directory.c_str(),
+                                &startup,
+                                &info);
+        if (!created || !AssignProcessToJobObject(process.job, info.hProcess))
         {
             if (created)
             {
@@ -188,6 +211,8 @@ void WindowsProcessManager::launch(const QString& commandId)
                 CloseHandle(info.hThread);
                 CloseHandle(info.hProcess);
             }
+            if (process.job)
+                CloseHandle(process.job);
             report(process,
                    QStringLiteral("failed"),
                    QStringLiteral(
@@ -202,6 +227,7 @@ void WindowsProcessManager::launch(const QString& commandId)
             TerminateProcess(info.hProcess, 1);
             CloseHandle(info.hThread);
             CloseHandle(info.hProcess);
+            CloseHandle(process.job);
             report(process,
                    QStringLiteral("failed"),
                    QStringLiteral("Failed to resume the created process"));
@@ -232,30 +258,30 @@ bool WindowsProcessManager::cancel(const QString& commandId, QString* error)
     for (auto iterator = m_processes.begin(); iterator != m_processes.end();)
         if (iterator->commandId == commandId)
         {
+            iterator->stopping = true;
             report(*iterator, QStringLiteral("stopping"));
 #ifdef Q_OS_WIN
-            DWORD code = STILL_ACTIVE;
-            GetExitCodeProcess(iterator->handle, &code);
-            if (code == STILL_ACTIVE && !TerminateProcess(iterator->handle, 1))
+            bool active = true;
+            if (!jobHasActiveProcesses(iterator->job, &active)
+                || (active && !TerminateJobObject(iterator->job, 1)))
             {
-                GetExitCodeProcess(iterator->handle, &code);
-                if (code == STILL_ACTIVE)
-                {
-                    success = false;
-                    ++iterator;
-                    continue;
-                }
+                success = false;
+                ++iterator;
+                continue;
             }
-            if (WaitForSingleObject(iterator->handle, 3000) != WAIT_OBJECT_0)
+            if (WaitForSingleObject(iterator->job, 3000) != WAIT_OBJECT_0)
             {
                 success = false;
                 ++iterator;
                 continue;
             }
 
-            // Report success only after Windows confirms the process has exited.
+            // Report success only after Windows confirms the complete process
+            // tree has exited.
+            DWORD code = 1;
             GetExitCodeProcess(iterator->handle, &code);
             report(*iterator, QStringLiteral("stopped"), {}, quint32(code));
+            CloseHandle(iterator->job);
             CloseHandle(iterator->handle);
             releaseResource(*iterator);
             iterator = m_processes.erase(iterator);
@@ -292,14 +318,20 @@ void WindowsProcessManager::poll()
     QSet<QString> changedCommands;
     for (auto iterator = m_processes.begin(); iterator != m_processes.end();)
     {
-        DWORD code = STILL_ACTIVE;
-        if (!GetExitCodeProcess(iterator->handle, &code)
-            || code == STILL_ACTIVE)
+        bool active = true;
+        if (!jobHasActiveProcesses(iterator->job, &active) || active)
         {
             ++iterator;
             continue;
         }
-        report(*iterator, QStringLiteral("exited"), {}, quint32(code));
+        DWORD code = STILL_ACTIVE;
+        GetExitCodeProcess(iterator->handle, &code);
+        report(*iterator,
+               iterator->stopping ? QStringLiteral("stopped")
+                                  : QStringLiteral("exited"),
+               {},
+               quint32(code));
+        CloseHandle(iterator->job);
         CloseHandle(iterator->handle);
         changedCommands.insert(iterator->commandId);
         releaseResource(*iterator);
