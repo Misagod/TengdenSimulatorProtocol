@@ -226,7 +226,6 @@ if(WIN32)
         launch_agent/qml/LayoutMetrics.qml
         launch_agent/qml/Motion.qml
         launch_agent/qml/Main.qml
-        launch_agent/qml/components/ResponsiveLayoutTransition.qml
         SOURCES
         launch_agent/native_chrome_window.hpp
         launch_agent/native_chrome_window.cpp)

@@ -11,8 +11,6 @@ NativeChromeWindow {
     required property string productVersion
     required property bool startHidden
 
-    property bool requestedCompact: width < LayoutMetrics.compactBreakpoint
-    readonly property bool compactLayout: layoutTransition.displayedCompact
     property Item topBarTooltipTarget: null
     property string topBarTooltipText: ""
     // Dominant saturated color sampled from assets/agent.ico.
@@ -126,7 +124,6 @@ NativeChromeWindow {
         }
     }
 
-    onWidthChanged: requestedCompact = width < LayoutMetrics.compactBreakpoint
     onClosing: function (close) {
         if (!AppController.quitting) {
             close.accepted = false;
@@ -141,8 +138,6 @@ NativeChromeWindow {
     }
 
     Component.onCompleted: {
-        requestedCompact = width < LayoutMetrics.compactBreakpoint;
-        layoutTransition.settle();
         StyleManager.seedColor = root.appIconThemeColor;
         StyleManager.isDarkTheme = appearanceSettings.darkTheme;
     }
@@ -351,7 +346,6 @@ NativeChromeWindow {
         Rectangle {
             id: statusPane
             objectName: "statusPane"
-            visible: !root.compactLayout
             Layout.preferredWidth: LayoutMetrics.statusPaneWidth
             Layout.fillHeight: true
             radius: Theme.shape.cornerExtraLarge
@@ -464,64 +458,6 @@ NativeChromeWindow {
                 anchors.fill: parent
                 anchors.margins: LayoutMetrics.pageMargin
                 spacing: 16
-
-                Card {
-                    visible: root.compactLayout
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: visible ? 104 : 0
-                    radius: Theme.shape.cornerLarge
-                    color: Theme.color.surfaceContainer
-
-                    RowLayout {
-                        anchors.fill: parent
-                        spacing: 16
-
-                        Rectangle {
-                            Layout.preferredWidth: 48
-                            Layout.preferredHeight: 48
-                            radius: 16
-                            color: Theme.color.primaryContainer
-                            Text {
-                                anchors.centerIn: parent
-                                text: root.connectionIcon(AgentModel.connectionState)
-                                font.family: Theme.iconFont.name
-                                font.pixelSize: 24
-                                color: Theme.color.onPrimaryContainerColor
-                            }
-                        }
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 2
-                            Text {
-                                text: root.connectionLabel(AgentModel.connectionState)
-                                color: Theme.color.onSurfaceColor
-                                font.family: Theme.typography.titleMedium.family
-                                font.pixelSize: Theme.typography.titleMedium.size
-                                font.weight: Theme.typography.titleMedium.weight
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                text: qsTr("Host %1 · %2").arg(AgentModel.hostId).arg(AgentModel.serverAddress)
-                                elide: Text.ElideMiddle
-                                color: Theme.color.onSurfaceVariantColor
-                                font.family: Theme.typography.bodySmall.family
-                                font.pixelSize: Theme.typography.bodySmall.size
-                            }
-                        }
-                        Text {
-                            text: AgentModel.softwareCount
-                            color: Theme.color.primary
-                            font.family: Theme.typography.headlineMedium.family
-                            font.pixelSize: Theme.typography.headlineMedium.size
-                        }
-                        Text {
-                            text: qsTr("instances")
-                            color: Theme.color.onSurfaceVariantColor
-                            font.family: Theme.typography.bodySmall.family
-                            font.pixelSize: Theme.typography.bodySmall.size
-                        }
-                    }
-                }
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -700,13 +636,6 @@ NativeChromeWindow {
                 }
             }
         }
-    }
-
-    ResponsiveLayoutTransition {
-        id: layoutTransition
-        target: mainContent
-        active: root.visible
-        compact: root.requestedCompact
     }
 
     Dialog {

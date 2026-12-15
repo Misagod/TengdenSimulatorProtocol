@@ -225,6 +225,11 @@ bool NativeChromeWindow::nativeEvent(const QByteArray& eventType,
         case WM_GETMINMAXINFO: {
             auto* minMaxInfo
                 = reinterpret_cast<MINMAXINFO*>(nativeMessage->lParam);
+            const auto dpi = windowDpi(handle);
+            minMaxInfo->ptMinTrackSize.x = logicalToNative(minimumWidth(), dpi);
+            minMaxInfo->ptMinTrackSize.y
+                = logicalToNative(minimumHeight(), dpi);
+
             MONITORINFO monitorInfo{sizeof(MONITORINFO)};
             const auto monitor
                 = MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST);
@@ -238,10 +243,9 @@ bool NativeChromeWindow::nativeEvent(const QByteArray& eventType,
                     = monitorInfo.rcWork.right - monitorInfo.rcWork.left;
                 minMaxInfo->ptMaxSize.y
                     = monitorInfo.rcWork.bottom - monitorInfo.rcWork.top;
-                *result = 0;
-                return true;
             }
-            break;
+            *result = 0;
+            return true;
         }
         case WM_NCHITTEST: {
             POINT point{GET_X_LPARAM(nativeMessage->lParam),
