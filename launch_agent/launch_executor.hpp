@@ -27,7 +27,8 @@ signals:
     void launchCommandFinished(const QString& commandId);
 
 private:
-    AgentProtocol::Message launch(const AgentProtocol::Message& request);
+    AgentProtocol::Message prepare(const AgentProtocol::Message& request);
+    AgentProtocol::Message commit(const AgentProtocol::Message& request);
     AgentProtocol::Message cancel(const AgentProtocol::Message& request);
     void recordStatus(const QJsonObject& status);
     void clearCommand(const QString& commandId);
@@ -35,6 +36,8 @@ private:
     WindowsProcessManager m_processes;
     QHash<QString, AgentProtocol::Message> m_cachedResponses;
     QSet<QString> m_knownLaunchCommands;
+    QSet<QString> m_committedLaunchCommands;
+    QSet<QString> m_cancelledLaunchCommands;
     QHash<QString, QJsonObject> m_statuses;
 };
 

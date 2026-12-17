@@ -1,6 +1,5 @@
 #include <QDebug>
 #include <QJsonArray>
-#include <QTimer>
 #include <agent_protocol/message_codec.hpp>
 #include <launch_agent/launch_executor.hpp>
 
@@ -23,7 +22,8 @@ LaunchExecutor::LaunchExecutor(int maximumLaunches, QObject* parent)
 bool LaunchExecutor::handle(const AgentProtocol::Message& request,
                             AgentProtocol::Message* response)
 {
-    if (request.type != QStringLiteral("launch.request")
+    if (request.type != QStringLiteral("launch.prepare")
+        && request.type != QStringLiteral("launch.commit")
         && request.type != QStringLiteral("launch.cancel"))
         return false;
     const auto cached = m_cachedResponses.constFind(request.messageId);
@@ -36,9 +36,13 @@ bool LaunchExecutor::handle(const AgentProtocol::Message& request,
         }
         return true;
     }
-    auto result = request.type == QStringLiteral("launch.request")
-                      ? launch(request)
-                      : cancel(request);
+    AgentProtocol::Message result;
+    if (request.type == QStringLiteral("launch.prepare"))
+        result = prepare(request);
+    else if (request.type == QStringLiteral("launch.commit"))
+        result = commit(request);
+    else
+        result = cancel(request);
     m_cachedResponses.insert(request.messageId, result);
     if (response)
         *response = std::move(result);
@@ -58,7 +62,7 @@ QStringList LaunchExecutor::activeLaunchCommandIds() const
     return m_processes.activeCommandIds();
 }
 
-AgentProtocol::Message LaunchExecutor::launch(
+AgentProtocol::Message LaunchExecutor::prepare(
     const AgentProtocol::Message& request)
 {
     const auto tasks = request.body.value("tasks").toArray();
@@ -81,7 +85,7 @@ AgentProtocol::Message LaunchExecutor::launch(
              accepted ? QStringLiteral("OK") : QStringLiteral("REJECTED")},
             {"message", accepted ? QString() : detail}});
     auto response
-        = AgentProtocol::makeMessage(QStringLiteral("launch.ack"),
+        = AgentProtocol::makeMessage(QStringLiteral("launch.prepare.ack"),
                                      QJsonObject{{"accepted", accepted},
                                                  {"message", detail},
                                                  {"results", results}});
@@ -95,27 +99,6 @@ AgentProtocol::Message LaunchExecutor::launch(
                                  .arg(tasks.size());
         m_knownLaunchCommands.insert(request.messageId);
         emit launchBatchAccepted(request.messageId, tasks);
-
-        // Start only after the acknowledgement has been cached for safe retries.
-        QTimer::singleShot(
-            0,
-            this,
-            [this, commandId = request.messageId] {
-                if (!m_processes.activeCommandIds().contains(commandId))
-                    return;
-                const auto tasks = m_cachedResponses.value(commandId)
-                                       .body.value("results")
-                                       .toArray();
-                for (const auto& value : tasks)
-                {
-                    QJsonObject queued{
-                        {"softwareId", value.toObject().value("softwareId")},
-                        {"launchCommandId", commandId},
-                        {"state", QStringLiteral("queued")}};
-                    recordStatus(queued);
-                }
-                m_processes.launch(commandId);
-            });
     }
     else
         qWarning().noquote() << QStringLiteral(
@@ -123,6 +106,43 @@ AgentProtocol::Message LaunchExecutor::launch(
                                     "reason=%2")
                                     .arg(request.messageId)
                                     .arg(detail);
+    return response;
+}
+
+AgentProtocol::Message LaunchExecutor::commit(
+    const AgentProtocol::Message& request)
+{
+    const auto commandId = request.body.value("launchCommandId").toString();
+    QString detail;
+    bool accepted = request.expiresAtUtc > QDateTime::currentDateTimeUtc()
+                    && !commandId.isEmpty()
+                    && m_knownLaunchCommands.contains(commandId)
+                    && !m_cancelledLaunchCommands.contains(commandId);
+    if (!accepted)
+        detail = QStringLiteral("Unknown, cancelled, or expired launch command");
+
+    if (accepted && !m_committedLaunchCommands.contains(commandId))
+    {
+        m_committedLaunchCommands.insert(commandId);
+        const auto tasks = m_cachedResponses.value(commandId)
+                               .body.value("results")
+                               .toArray();
+        for (const auto& value : tasks)
+            recordStatus(
+                QJsonObject{{"softwareId",
+                             value.toObject().value("softwareId")},
+                            {"launchCommandId", commandId},
+                            {"state", QStringLiteral("queued")}});
+        m_processes.launch(commandId);
+    }
+
+    auto response = AgentProtocol::makeMessage(
+        QStringLiteral("launch.commit.ack"),
+        QJsonObject{{"launchCommandId", commandId},
+                    {"accepted", accepted},
+                    {"message", detail}});
+    response.correlationId = request.messageId;
+    response.sessionId = request.sessionId;
     return response;
 }
 
@@ -141,6 +161,8 @@ AgentProtocol::Message LaunchExecutor::cancel(
         detail = QStringLiteral("Unknown launch command");
     if (accepted)
         accepted = m_processes.cancel(commandId, &detail);
+    if (accepted)
+        m_cancelledLaunchCommands.insert(commandId);
     auto response = AgentProtocol::makeMessage(
         QStringLiteral("launch.cancel.ack"),
         QJsonObject{{"launchCommandId", commandId},

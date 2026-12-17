@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    project(DataRelayTengdenSimulatorProtocol VERSION 0.7.1 LANGUAGES CXX)
+    project(DataRelayTengdenSimulatorProtocol VERSION 0.8.0 LANGUAGES CXX)
 endif()
 
 set(CMAKE_CXX_STANDARD 17)

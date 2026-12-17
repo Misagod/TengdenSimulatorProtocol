@@ -222,15 +222,32 @@ private slots:
         QVERIFY(!engineTask.contains("seatId"));
         QVERIFY(!engineTask.contains("reportFlag"));
 
-        for (const auto& item : std::as_const(sent))
+        const auto prepareRequests = sent;
+        for (const auto& item : prepareRequests)
         {
             auto ack = makeMessage(
-                QStringLiteral("launch.ack"),
+                QStringLiteral("launch.prepare.ack"),
                 QJsonObject{{"accepted", true}});
             ack.sessionId = item.first == QStringLiteral("peer-1") ? session1
                                                                     : session2;
             ack.correlationId = item.second.messageId;
             QVERIFY(coordinator.handle(ack));
+        }
+        QCOMPARE(sent.size(), 4);
+        int commitAcksHandled = 0;
+        for (const auto& item : std::as_const(sent))
+        {
+            if (item.second.type != QStringLiteral("launch.commit"))
+                continue;
+            auto ack = makeMessage(
+                QStringLiteral("launch.commit.ack"),
+                QJsonObject{{"accepted", true}});
+            ack.sessionId = item.first == QStringLiteral("peer-1") ? session1
+                                                                    : session2;
+            ack.correlationId = item.second.messageId;
+            QVERIFY(coordinator.handle(ack));
+            ++commitAcksHandled;
+            QCOMPARE(result.has_value(), commitAcksHandled == 2);
         }
         QVERIFY(result.has_value());
         QVERIFY(result->accepted);
@@ -278,7 +295,9 @@ private slots:
                 {"agentVersion", "0.3.0"},
                 {"hostname", "host"},
                 {"capabilities",
-                 QJsonArray{"launch-batch-v2", "cancel-v2", "status-v2"}}});
+                 QJsonArray{"launch-transaction-v3",
+                            "cancel-v2",
+                            "status-v2"}}});
         Message ack;
         QString error;
         auto legacy = hello;
@@ -339,10 +358,21 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(sent.size() >= 2, 200);
         QCOMPARE(sent.at(0).messageId, sent.at(1).messageId);
         auto ack
-            = makeMessage(QStringLiteral("launch.ack"),
+            = makeMessage(QStringLiteral("launch.prepare.ack"),
                           QJsonObject{{"accepted", true}});
         ack.sessionId = session;
         ack.correlationId = sent.first().messageId;
+        QVERIFY(coordinator.handle(ack));
+        QVERIFY(!result.has_value());
+        const auto commit = std::find_if(
+            sent.cbegin(), sent.cend(), [](const Message& message) {
+                return message.type == QStringLiteral("launch.commit");
+            });
+        QVERIFY(commit != sent.cend());
+        ack = makeMessage(QStringLiteral("launch.commit.ack"),
+                          QJsonObject{{"accepted", true}});
+        ack.sessionId = session;
+        ack.correlationId = commit->messageId;
         QVERIFY(coordinator.handle(ack));
         QVERIFY(result.has_value());
         QVERIFY(result->accepted);
@@ -379,7 +409,7 @@ private slots:
         QVERIFY(registry.softwareStatuses().isEmpty());
     }
 
-    void coordinatorCancelsAcceptedHostsAfterPartialRejection()
+    void coordinatorWaitsForAllPrepareAcksThenCancelsEveryHost()
     {
         AgentRegistry registry;
         const auto session1 = registerAgent(registry, 3001, "peer-1");
@@ -436,24 +466,29 @@ private slots:
         const auto firstMessageId = first->second.messageId;
         const auto secondMessageId = second->second.messageId;
         Message accepted
-            = makeMessage(QStringLiteral("launch.ack"),
+            = makeMessage(QStringLiteral("launch.prepare.ack"),
                           QJsonObject{{"accepted", true}});
         accepted.sessionId = session1;
         accepted.correlationId = firstMessageId;
-        QVERIFY(coordinator.handle(accepted));
-        Message rejected = makeMessage(QStringLiteral("launch.ack"),
+        Message rejected = makeMessage(QStringLiteral("launch.prepare.ack"),
                                        QJsonObject{{"accepted", false},
                                                    {"message", "busy"}});
         rejected.sessionId = session2;
         rejected.correlationId = secondMessageId;
         QVERIFY(coordinator.handle(rejected));
+        QVERIFY(!result.has_value());
+        QCOMPARE(sent.size(), 2);
+        QVERIFY(coordinator.handle(accepted));
         QVERIFY(result.has_value());
         QCOMPARE(result->status, ControlStatus::Conflict);
-        QCOMPARE(sent.size(), 3);
-        QCOMPARE(sent.last().first, QStringLiteral("peer-1"));
-        QCOMPARE(sent.last().second.type, QStringLiteral("launch.cancel"));
-        QCOMPARE(sent.last().second.body.value("launchCommandId").toString(),
-                 firstMessageId);
+        QCOMPARE(sent.size(), 4);
+        QSet<QString> cancelledCommands;
+        for (const auto& item : std::as_const(sent))
+            if (item.second.type == QStringLiteral("launch.cancel"))
+                cancelledCommands.insert(
+                    item.second.body.value("launchCommandId").toString());
+        QCOMPARE(cancelledCommands,
+                 QSet<QString>({firstMessageId, secondMessageId}));
     }
 
     void stopCoordinatorWaitsForEveryAgent()
@@ -507,7 +542,9 @@ private:
                 {"agentVersion", "0.3.0"},
                 {"hostname", peer},
                 {"capabilities",
-                 QJsonArray{"launch-batch-v2", "cancel-v2", "status-v2"}}});
+                 QJsonArray{"launch-transaction-v3",
+                            "cancel-v2",
+                            "status-v2"}}});
         Message ack;
         QString error;
         if (!registry.handle(peer, hello, &ack, &error))

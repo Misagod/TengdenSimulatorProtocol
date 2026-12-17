@@ -53,10 +53,10 @@ ConnectionClient::ConnectionClient(AgentConfig config, QObject* parent)
             QStringLiteral("hello"),
             QJsonObject{{"hostId", double(m_config.hostId)},
                         {"agentInstanceId", m_instanceId},
-                        {"agentVersion", QStringLiteral("0.7.1")},
+                        {"agentVersion", QStringLiteral("0.8.0")},
                         {"hostname", QHostInfo::localHostName()},
                         {"capabilities",
-                         QJsonArray{QStringLiteral("launch-batch-v2"),
+                         QJsonArray{QStringLiteral("launch-transaction-v3"),
                                     QStringLiteral("cancel-v2"),
                                     QStringLiteral("status-v2")}}});
         m_helloMessageId = hello.messageId;

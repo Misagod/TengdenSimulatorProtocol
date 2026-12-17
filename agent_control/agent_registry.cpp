@@ -52,7 +52,7 @@ bool AgentRegistry::handle(const QString& peer,
             = strings(message.body.value("capabilities").toArray());
         if (hostId < 0
             || message.body.value("agentInstanceId").toString().isEmpty()
-            || !capabilities.contains(QStringLiteral("launch-batch-v2"))
+            || !capabilities.contains(QStringLiteral("launch-transaction-v3"))
             || !capabilities.contains(QStringLiteral("cancel-v2"))
             || !capabilities.contains(QStringLiteral("status-v2")))
         {

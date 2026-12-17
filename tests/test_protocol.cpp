@@ -32,7 +32,9 @@ private slots:
                 {"agentVersion", "0.3.0"},
                 {"hostname", "host"},
                 {"capabilities",
-                 QJsonArray{"launch-batch-v2", "cancel-v2", "status-v2"}}});
+                 QJsonArray{"launch-transaction-v3",
+                            "cancel-v2",
+                            "status-v2"}}});
         DataRelay::MessageEnvelope input;
         input.payload
             = AgentProtocol::frame(AgentProtocol::encodeMessage(hello));
@@ -358,7 +360,9 @@ private slots:
                 {"agentVersion", "0.6.0"},
                 {"hostname", "host"},
                 {"capabilities",
-                 QJsonArray{"launch-batch-v2", "cancel-v2", "status-v2"}}});
+                 QJsonArray{"launch-transaction-v3",
+                            "cancel-v2",
+                            "status-v2"}}});
         DataRelay::MessageEnvelope agentInput;
         agentInput.payload
             = AgentProtocol::frame(AgentProtocol::encodeMessage(hello));

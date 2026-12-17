@@ -40,9 +40,10 @@ All participating planes' `seats[].hosts[].soft[]` entries and the unique
 `engineSeat.hosts[].soft[]` entries become launch tasks. Tasks are grouped into
 one batch per host for each training. A host and its software may be shared by
 different trainings; each training receives an independent process instance
-identified by its launch command ID. Every host must have a live Agent session and every Agent must accept
-its full batch before publication succeeds. Rejection or timeout cancels
-already accepted batches and rolls the publication back.
+identified by its launch command ID. Every host must have a live Agent session.
+The plugin first asks every Agent to validate and reserve its complete batch,
+then sends commit only after all prepare acknowledgements succeed. Rejection or
+timeout cancels every target batch and rolls the publication back.
 
 Every engine-seat software task appends the training context to its configured
 `paras`: `--training-id <trainId> --scenario-url "<scenario.url>"`. Aircraft
@@ -228,7 +229,8 @@ cmake --build build/windows-msvc-release --target pack --config Release
 cpack --preset windows-msvc-release
 ```
 
-The plugin and Agent version is `0.7.1`. Agent TCP protocol version 2 keeps
+The plugin and Agent version is `0.8.0`. Agent TCP protocol version 3 uses
+two-phase prepare/commit launch coordination and keeps
 training, aircraft and seat identity inside Protocol; Agent messages identify
 software batches by `launchCommandId`. An accepted training `state=5`
 request cancels every launch command recorded for the active training and only

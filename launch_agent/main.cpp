@@ -68,7 +68,7 @@ int main(int argc, char* argv[])
     QCoreApplication::setOrganizationName(QStringLiteral("Tengden"));
     QCoreApplication::setApplicationName(
         QStringLiteral("tengden_launch_agent"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("0.7.1"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("0.8.0"));
     const bool startHidden
         = QCoreApplication::arguments().contains(
             QStringLiteral("--background"));

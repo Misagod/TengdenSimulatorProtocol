@@ -79,13 +79,16 @@ bool LaunchCoordinator::start(const LaunchPlan& plan,
     const auto expires
         = QDateTime::currentDateTimeUtc().addMSecs(m_acknowledgementTimeoutMs);
 
-    // Build one idempotent launch command per host before sending any command.
+    m_phase = Phase::Preparing;
+    m_rejectionReason.clear();
+
+    // Build one idempotent prepare command per host before sending any command.
     for (auto iterator = plan.hosts.cbegin(); iterator != plan.hosts.cend();
          ++iterator)
     {
         const auto* session = registry.online(iterator.key());
         auto request
-            = AgentProtocol::makeMessage(QStringLiteral("launch.request"),
+            = AgentProtocol::makeMessage(QStringLiteral("launch.prepare"),
                                          requestBody(iterator.value()));
         request.sessionId = session->sessionId;
         request.expiresAtUtc = expires;
@@ -101,10 +104,10 @@ bool LaunchCoordinator::start(const LaunchPlan& plan,
         }
         m_pending.insert(
             request.messageId,
-            PendingHost{iterator.key(), session->peer, request, false});
+            PendingHost{iterator.key(), session->peer, request});
     }
     for (const auto& pending : std::as_const(m_pending))
-        m_send(pending.peer, pending.request);
+        m_send(pending.peer, pending.prepareRequest);
     m_retryTimer.start(m_retryDelayMs);
     m_timeoutTimer.start(m_acknowledgementTimeoutMs);
     return true;
@@ -112,29 +115,76 @@ bool LaunchCoordinator::start(const LaunchPlan& plan,
 
 bool LaunchCoordinator::handle(const AgentProtocol::Message& message)
 {
-    if (message.type != QStringLiteral("launch.ack"))
+    const auto prepareAck = message.type == QStringLiteral("launch.prepare.ack");
+    const auto commitAck = message.type == QStringLiteral("launch.commit.ack");
+    if (!prepareAck && !commitAck)
         return false;
-    auto iterator = m_pending.find(message.correlationId);
-    if (iterator == m_pending.end())
-        return false;
-    if (message.sessionId != iterator->request.sessionId)
-        return true;
-    if (!message.body.value("accepted").toBool())
+
+    auto iterator = m_pending.end();
+    for (auto candidate = m_pending.begin(); candidate != m_pending.end();
+         ++candidate)
     {
-        abort(ControlStatus::Conflict,
-              message.body.value("message").toString(
-                  QStringLiteral("Launch Agent rejected the software batch")));
+        const auto& request = prepareAck ? candidate->prepareRequest
+                                         : candidate->commitRequest;
+        if (request.messageId == message.correlationId)
+        {
+            iterator = candidate;
+            break;
+        }
+    }
+    if (iterator == m_pending.end()
+        || (prepareAck && m_phase != Phase::Preparing)
+        || (commitAck && m_phase != Phase::Committing))
+        return false;
+    const auto& request = prepareAck ? iterator->prepareRequest
+                                     : iterator->commitRequest;
+    if (message.sessionId != request.sessionId)
+        return true;
+
+    auto& state = prepareAck ? iterator->prepareState : iterator->commitState;
+    if (state != AckState::Pending)
+        return true;
+    if (message.body.value("accepted").toBool())
+        state = AckState::Accepted;
+    else
+    {
+        state = AckState::Rejected;
+        if (m_rejectionReason.isEmpty())
+            m_rejectionReason = message.body.value("message").toString(
+                QStringLiteral("Launch Agent rejected the software batch"));
+    }
+
+    for (const auto& pending : std::as_const(m_pending))
+    {
+        const auto pendingState = prepareAck ? pending.prepareState
+                                             : pending.commitState;
+        if (pendingState == AckState::Pending)
+            return true;
+    }
+
+    for (const auto& pending : std::as_const(m_pending))
+    {
+        const auto pendingState = prepareAck ? pending.prepareState
+                                             : pending.commitState;
+        if (pendingState == AckState::Rejected)
+        {
+            abort(ControlStatus::Conflict, m_rejectionReason);
+            return true;
+        }
+    }
+
+    if (prepareAck)
+    {
+        beginCommit();
         return true;
     }
-    iterator->accepted = true;
-    for (const auto& pending : std::as_const(m_pending))
-        if (!pending.accepted)
-            return true;
+
     LaunchCoordinationResult result{true,
                                     ControlStatus::Ok,
                                     QStringLiteral("Accepted")};
     for (const auto& pending : std::as_const(m_pending))
-        result.launches.append({pending.hostId, pending.request.messageId});
+        result.launches.append(
+            {pending.hostId, pending.prepareRequest.messageId});
     complete(std::move(result));
     return true;
 }
@@ -143,7 +193,7 @@ void LaunchCoordinator::abort(int status, const QString& reason)
 {
     if (!active())
         return;
-    cancelAccepted();
+    cancelAll();
     complete({false, status, reason});
 }
 
@@ -154,6 +204,8 @@ void LaunchCoordinator::reset()
     m_finish = {};
     m_send = {};
     m_pending.clear();
+    m_phase = Phase::Preparing;
+    m_rejectionReason.clear();
 }
 
 bool LaunchCoordinator::active() const
@@ -165,20 +217,45 @@ void LaunchCoordinator::retry()
 {
     // Reuse message IDs so an Agent can return its cached acknowledgement.
     for (const auto& pending : std::as_const(m_pending))
-        if (!pending.accepted)
-            m_send(pending.peer, pending.request);
+        if (m_phase == Phase::Preparing
+            && pending.prepareState == AckState::Pending)
+            m_send(pending.peer, pending.prepareRequest);
+        else if (m_phase == Phase::Committing
+                 && pending.commitState == AckState::Pending)
+            m_send(pending.peer, pending.commitRequest);
+    m_retryTimer.start(m_retryDelayMs);
 }
 
-void LaunchCoordinator::cancelAccepted()
+void LaunchCoordinator::beginCommit()
+{
+    m_phase = Phase::Committing;
+    m_retryTimer.stop();
+    m_timeoutTimer.stop();
+    const auto expires
+        = QDateTime::currentDateTimeUtc().addMSecs(m_acknowledgementTimeoutMs);
+    for (auto& pending : m_pending)
+    {
+        pending.commitRequest = AgentProtocol::makeMessage(
+            QStringLiteral("launch.commit"),
+            QJsonObject{{"launchCommandId",
+                         pending.prepareRequest.messageId}});
+        pending.commitRequest.sessionId = pending.prepareRequest.sessionId;
+        pending.commitRequest.expiresAtUtc = expires;
+        m_send(pending.peer, pending.commitRequest);
+    }
+    m_retryTimer.start(m_retryDelayMs);
+    m_timeoutTimer.start(m_acknowledgementTimeoutMs);
+}
+
+void LaunchCoordinator::cancelAll()
 {
     for (const auto& pending : std::as_const(m_pending))
     {
-        if (!pending.accepted)
-            continue;
         auto cancel = AgentProtocol::makeMessage(
             QStringLiteral("launch.cancel"),
-            QJsonObject{{"launchCommandId", pending.request.messageId}});
-        cancel.sessionId = pending.request.sessionId;
+            QJsonObject{{"launchCommandId",
+                         pending.prepareRequest.messageId}});
+        cancel.sessionId = pending.prepareRequest.sessionId;
         cancel.expiresAtUtc = QDateTime::currentDateTimeUtc().addSecs(3);
         m_send(pending.peer, cancel);
     }

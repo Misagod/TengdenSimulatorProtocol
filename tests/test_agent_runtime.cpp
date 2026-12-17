@@ -217,6 +217,16 @@ private slots:
         auto second = launchRequest(4001, firstPath);
         QVERIFY(executor.handle(second, &secondResponse));
         QVERIFY(secondResponse.body.value("accepted").toBool());
+        QCOMPARE(executor.activeLaunchCommandIds().size(), 2);
+        QVERIFY(executor.statusSnapshot().isEmpty());
+
+        AgentProtocol::Message commitResponse;
+        QVERIFY(executor.handle(commitRequest(first.messageId),
+                                &commitResponse));
+        QVERIFY(commitResponse.body.value("accepted").toBool());
+        QVERIFY(executor.handle(commitRequest(second.messageId),
+                                &commitResponse));
+        QVERIFY(commitResponse.body.value("accepted").toBool());
         QTRY_COMPARE_WITH_TIMEOUT(executor.activeLaunchCommandIds().size(),
                                   2,
                                   3000);
@@ -262,6 +272,8 @@ private slots:
         AgentProtocol::Message response;
         auto request = launchRequest(4010, helper, QStringLiteral("50"));
         QVERIFY(executor.handle(request, &response));
+        QVERIFY(response.body.value("accepted").toBool());
+        QVERIFY(executor.handle(commitRequest(request.messageId), &response));
         QVERIFY(response.body.value("accepted").toBool());
         QTRY_VERIFY_WITH_TIMEOUT(hasState(statuses, QStringLiteral("exited")),
                                  3000);
@@ -315,7 +327,7 @@ private slots:
         QCOMPARE(hello.type, QStringLiteral("hello"));
         QCOMPARE(hello.body.value("hostId").toInt(), 3001);
         const auto capabilities = hello.body.value("capabilities").toArray();
-        QVERIFY(capabilities.contains(QStringLiteral("launch-batch-v2")));
+        QVERIFY(capabilities.contains(QStringLiteral("launch-transaction-v3")));
         QVERIFY(capabilities.contains(QStringLiteral("cancel-v2")));
         QVERIFY(capabilities.contains(QStringLiteral("status-v2")));
 
@@ -383,12 +395,22 @@ private:
         const QString& arguments = {})
     {
         auto request = makeMessage(
-            QStringLiteral("launch.request"),
+            QStringLiteral("launch.prepare"),
             QJsonObject{{"tasks",
                          QJsonArray{QJsonObject{{"softwareId",
                                                 double(softwareId)},
                                                {"path", path},
                                                {"arguments", arguments}}}}});
+        request.sessionId = QStringLiteral("session");
+        request.expiresAtUtc = QDateTime::currentDateTimeUtc().addSecs(3);
+        return request;
+    }
+
+    static AgentProtocol::Message commitRequest(const QString& commandId)
+    {
+        auto request = makeMessage(
+            QStringLiteral("launch.commit"),
+            QJsonObject{{"launchCommandId", commandId}});
         request.sessionId = QStringLiteral("session");
         request.expiresAtUtc = QDateTime::currentDateTimeUtc().addSecs(3);
         return request;

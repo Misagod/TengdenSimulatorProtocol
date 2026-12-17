@@ -38,7 +38,7 @@ private slots:
 
     void messageRoundTripAndValidation()
     {
-        auto original = makeMessage(QStringLiteral("launch.request"),
+        auto original = makeMessage(QStringLiteral("launch.prepare"),
                                     QJsonObject{{"hostId", 1}});
         original.sessionId = QStringLiteral("session");
         original.expiresAtUtc = QDateTime::currentDateTimeUtc().addSecs(3);

@@ -52,17 +52,33 @@ public:
     bool active() const;
 
 private:
+    enum class Phase
+    {
+        Preparing,
+        Committing
+    };
+
+    enum class AckState
+    {
+        Pending,
+        Accepted,
+        Rejected
+    };
+
     struct PendingHost
     {
         qint64 hostId = 0;
         QString peer;
-        AgentProtocol::Message request;
-        bool accepted = false;
+        AgentProtocol::Message prepareRequest;
+        AgentProtocol::Message commitRequest;
+        AckState prepareState = AckState::Pending;
+        AckState commitState = AckState::Pending;
     };
 
     void retry();
+    void beginCommit();
     void complete(LaunchCoordinationResult result);
-    void cancelAccepted();
+    void cancelAll();
 
     int m_acknowledgementTimeoutMs = 3000;
     int m_retryDelayMs = 1000;
@@ -70,6 +86,8 @@ private:
     QTimer m_retryTimer;
     QTimer m_timeoutTimer;
     QHash<QString, PendingHost> m_pending;
+    Phase m_phase = Phase::Preparing;
+    QString m_rejectionReason;
     Send m_send;
     Finish m_finish;
 };
