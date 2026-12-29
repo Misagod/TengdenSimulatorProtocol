@@ -7,6 +7,11 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
+#include <qt_windows.h>
+#include <cstring>
+#include <optional>
+#include <string>
+#include <shellapi.h>
 #include <launch_agent/agent_config.hpp>
 #include <launch_agent/agent_ui_model.hpp>
 #include <launch_agent/application_controller.hpp>
@@ -16,6 +21,66 @@
 #include <md3_register.h>
 
 namespace {
+
+std::optional<int> requestElevation(int argc, char* argv[])
+{
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+        return 2;
+    TOKEN_ELEVATION elevation{};
+    DWORD size = 0;
+    const BOOL queried = GetTokenInformation(
+        token, TokenElevation, &elevation, sizeof(elevation), &size);
+    CloseHandle(token);
+    if (!queried)
+        return 2;
+    if (elevation.TokenIsElevated)
+        return std::nullopt;
+
+    // Keep the Run entry launchable by Explorer and prevent a relaunch loop.
+    bool background = false;
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::strcmp(argv[i], "--elevation-requested") == 0)
+            return 2;
+        if (std::strcmp(argv[i], "--background") == 0)
+            background = true;
+    }
+
+    std::wstring executable(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(
+        nullptr, executable.data(), DWORD(executable.size()));
+    if (!length || length >= executable.size())
+        return 2;
+    executable.resize(length);
+
+    const auto initialized = CoInitializeEx(
+        nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    if (FAILED(initialized))
+        return 2;
+    SHELLEXECUTEINFOW launch{};
+    launch.cbSize = sizeof(launch);
+    launch.fMask = SEE_MASK_NOASYNC;
+    launch.lpVerb = L"runas";
+    launch.lpFile = executable.c_str();
+    launch.lpParameters = background ? L"--elevation-requested --background"
+                                     : L"--elevation-requested";
+    launch.nShow = SW_SHOWNORMAL;
+    const BOOL started = ShellExecuteExW(&launch);
+    const DWORD error = started ? ERROR_SUCCESS : GetLastError();
+    CoUninitialize();
+    if (error == ERROR_CANCELLED)
+        return 1;
+    if (!started)
+    {
+        const auto message = L"Cannot start Launch Agent as administrator (Win32 error "
+                             + std::to_wstring(error) + L").";
+        MessageBoxW(nullptr, message.c_str(), L"Tengden Launch Agent",
+                    MB_OK | MB_ICONERROR);
+        return 2;
+    }
+    return 0;
+}
 
 void showStartupError(const QString& message)
 {
@@ -64,6 +129,9 @@ void installInterfaceFont(QApplication& application)
 
 int main(int argc, char* argv[])
 {
+    if (const auto result = requestElevation(argc, argv))
+        return *result;
+
     QApplication application(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("Tengden"));
     QCoreApplication::setApplicationName(

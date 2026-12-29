@@ -25,7 +25,7 @@
     <message><source>Restore</source><translation>还原</translation></message>
     <message><source>Agent settings</source><translation>Agent 设置</translation></message>
     <message><source>Launch at startup</source><translation>开机自启</translation></message>
-    <message><source>Start Agent in the system tray when you sign in to Windows.</source><translation>登录 Windows 时在系统托盘中启动 Agent。</translation></message>
+    <message><source>Start Agent in the system tray at sign-in. Windows may ask for administrator approval.</source><translation>登录 Windows 时在系统托盘中启动 Agent。Windows 可能会请求管理员授权。</translation></message>
     <message><source>Agent status</source><translation>Agent 状态</translation></message>
     <message><source>Online</source><translation>在线</translation></message>
     <message><source>Connecting</source><translation>连接中</translation></message>

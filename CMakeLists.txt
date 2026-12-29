@@ -255,6 +255,8 @@ if(WIN32)
         tengden_launch_agent_core
         Qt6::Quick
         Qt6::Widgets
+        Advapi32
+        Ole32
         Dwmapi)
     md3_link_core(tengden_launch_agent)
     qt_import_qml_plugins(tengden_launch_agent)

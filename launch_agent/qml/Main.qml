@@ -679,7 +679,7 @@ NativeChromeWindow {
 
                 Text {
                     Layout.fillWidth: true
-                    text: qsTr("Start Agent in the system tray when you sign in to Windows.")
+                    text: qsTr("Start Agent in the system tray at sign-in. Windows may ask for administrator approval.")
                     font.family: Theme.typography.bodySmall.family
                     font.pixelSize: Theme.typography.bodySmall.size
                     font.weight: Theme.typography.bodySmall.weight

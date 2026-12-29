@@ -141,6 +141,12 @@ so that started software can display its UI. No command-line arguments are
 required; a missing or invalid fixed configuration file is reported in a
 startup dialog.
 
+The Agent requests administrator privileges through Windows UAC before it
+connects to the server. Approve the prompt or enter administrator credentials.
+Cancelling the prompt stops startup. Programs launched by the Agent inherit
+its elevated privileges. Use a trusted server and restrict write access to the
+Agent configuration and the programs it launches.
+
 The Agent opens an MD3 status window showing the Protocol connection and every
 currently managed software instance. Closing the window keeps the Agent running
 in the Windows notification area; use the tray icon to reopen it or open the
@@ -154,7 +160,9 @@ startup. The Agent does not require or attach to a console.
 
 Use the **Launch at startup** option in the Agent settings to register it for
 the current Windows user. The Agent writes only that user's startup registry
-entry; it does not run as a Windows service. Permit outbound TCP access to the
+entry; it does not run as a Windows service. The same UAC prompt can appear at
+sign-in. If you enter credentials for another account, the Agent's logs and
+startup setting belong to that administrator account. Permit outbound TCP access to the
 configured server. After a disconnect or connection failure, the Agent retries
 every one second. It performs a versioned handshake and sends heartbeats every
 three seconds after the server accepts the session.
@@ -209,8 +217,8 @@ files to `build/windows-msvc-release/packages/`:
   Qt runtime used by the plugin.
 - `TengdenLaunchAgent-<version>-Windows-<arch>-Setup.exe` is an all-users NSIS
   installer. It requires administrator approval, installs under Program Files
-  and creates a Start menu shortcut. The installed Agent itself runs without
-  administrator privileges.
+  and creates a Start menu shortcut. The installed Agent requests administrator
+  privileges on startup.
 
 On the first Agent installation, the installer copies
 `config/launch-agent.example.json` to `config/launch-agent.json`. Edit the live

@@ -35,11 +35,21 @@ bool argumentsValid(const QString& arguments)
 }
 
 #ifdef Q_OS_WIN
-HANDLE createManagedJob()
+QString windowsFailure(const QString& operation, DWORD code)
+{
+    return QStringLiteral("%1 failed (Win32 error %2)").arg(operation).arg(code);
+}
+
+HANDLE createManagedJob(QString* error)
 {
     const auto job = CreateJobObjectW(nullptr, nullptr);
     if (!job)
+    {
+        const DWORD code = GetLastError();
+        if (error)
+            *error = windowsFailure(QStringLiteral("CreateJobObjectW"), code);
         return nullptr;
+    }
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
     limits.BasicLimitInformation.LimitFlags
         = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -48,7 +58,10 @@ HANDLE createManagedJob()
                                 &limits,
                                 sizeof(limits)))
         return job;
+    const DWORD code = GetLastError();
     CloseHandle(job);
+    if (error)
+        *error = windowsFailure(QStringLiteral("SetInformationJobObject"), code);
     return nullptr;
 }
 
@@ -99,13 +112,9 @@ bool WindowsProcessManager::validate(const QJsonArray& tasks,
         *error = QStringLiteral("Launch Agent only supports Windows");
     return false;
 #else
-    const auto job = createManagedJob();
+    const auto job = createManagedJob(error);
     if (!job)
-    {
-        if (error)
-            *error = QStringLiteral("Windows Job Object is unavailable");
         return false;
-    }
     CloseHandle(job);
     QSet<qint64> ids;
     QSet<QString> paths;
@@ -187,25 +196,32 @@ void WindowsProcessManager::launch(const QString& commandId)
         startup.cb = sizeof(startup);
         PROCESS_INFORMATION info{};
         const auto directory = executable.absolutePath().toStdWString();
-        process.job = createManagedJob();
+        QString failure;
+        process.job = createManagedJob(&failure);
 
         // Suspend first so the process cannot escape before joining the Job.
-        const BOOL created
-            = process.job
-              && CreateProcessW(reinterpret_cast<LPCWSTR>(
-                                    executable.absoluteFilePath().utf16()),
-                                mutableLine.data(),
-                                nullptr,
-                                nullptr,
-                                FALSE,
-                                CREATE_SUSPENDED | CREATE_NEW_CONSOLE,
-                                nullptr,
-                                directory.c_str(),
-                                &startup,
-                                &info);
-        if (!created || !AssignProcessToJobObject(process.job, info.hProcess))
+        const auto application = executable.absoluteFilePath().toStdWString();
+        if (process.job && !CreateProcessW(application.c_str(),
+                                           mutableLine.data(),
+                                           nullptr,
+                                           nullptr,
+                                           FALSE,
+                                           CREATE_SUSPENDED | CREATE_NEW_CONSOLE,
+                                           nullptr,
+                                           directory.c_str(),
+                                           &startup,
+                                           &info))
+            failure = windowsFailure(QStringLiteral("CreateProcessW"),
+                                     GetLastError());
+        if (info.hProcess && !AssignProcessToJobObject(process.job, info.hProcess))
+            failure = windowsFailure(QStringLiteral("AssignProcessToJobObject"),
+                                     GetLastError());
+        if (failure.isEmpty() && ResumeThread(info.hThread) == DWORD(-1))
+            failure = windowsFailure(QStringLiteral("ResumeThread"),
+                                     GetLastError());
+        if (!failure.isEmpty())
         {
-            if (created)
+            if (info.hProcess)
             {
                 TerminateProcess(info.hProcess, 1);
                 CloseHandle(info.hThread);
@@ -213,27 +229,12 @@ void WindowsProcessManager::launch(const QString& commandId)
             }
             if (process.job)
                 CloseHandle(process.job);
-            report(process,
-                   QStringLiteral("failed"),
-                   QStringLiteral(
-                       "CreateProcessW or Job Object assignment failed"));
+            report(process, QStringLiteral("failed"), failure);
             releaseResource(process);
             continue;
         }
         process.handle = info.hProcess;
         process.pid = info.dwProcessId;
-        if (ResumeThread(info.hThread) == DWORD(-1))
-        {
-            TerminateProcess(info.hProcess, 1);
-            CloseHandle(info.hThread);
-            CloseHandle(info.hProcess);
-            CloseHandle(process.job);
-            report(process,
-                   QStringLiteral("failed"),
-                   QStringLiteral("Failed to resume the created process"));
-            releaseResource(process);
-            continue;
-        }
         CloseHandle(info.hThread);
         m_processes.append(process);
         report(process, QStringLiteral("running"));
